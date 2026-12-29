@@ -112,6 +112,7 @@ export class Player {
     this.shieldTimer = 0;
     this.speedBoostTimer = 0;
     this.outsideZone = false;
+    this.distanceTraveled = 0;
     this.trail = [];
   }
 
@@ -246,8 +247,11 @@ export class Player {
       }
     }
 
+    const prevX = this.x;
+    const prevY = this.y;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
+    this.distanceTraveled += Math.hypot(this.x - prevX, this.y - prevY);
 
     if (Math.hypot(this.vx, this.vy) > 15) {
       this.trail.push({ x: this.x, y: this.y });

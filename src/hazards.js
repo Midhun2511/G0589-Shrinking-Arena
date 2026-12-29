@@ -39,7 +39,7 @@ export class EntityManager {
    * @param {import('./arena.js').Arena} arena
    * @param {import('./player.js').Player} player
    * @param {number} [difficultyTier]
-   * @returns {{ orbsCollected: number, hitHazard: boolean, collectedPowerups: string[] }}
+   * @returns {{ orbsCollected: number, hitHazard: boolean, collectedPowerups: string[], dodges: number }}
    */
   update(dt, arena, player, difficultyTier = 1) {
     this.orbSpawnTimer -= dt;
@@ -110,6 +110,7 @@ export class EntityManager {
     }
 
     let hitHazard = false;
+    let dodges = 0;
     for (let i = this.hazards.length - 1; i >= 0; i -= 1) {
       const hazard = this.hazards[i];
       if (hazard.isSeeker) {
@@ -141,6 +142,14 @@ export class EntityManager {
 
       if (circlesCollide(player, hazard)) {
         hitHazard = true;
+      } else if (!hazard.nearMissed) {
+        const dx = player.x - hazard.x;
+        const dy = player.y - hazard.y;
+        const nearDist = player.radius + hazard.radius + CONFIG.SCORING.NEAR_MISS_MARGIN;
+        if (dx * dx + dy * dy <= nearDist * nearDist) {
+          hazard.nearMissed = true;
+          dodges += 1;
+        }
       }
     }
 
@@ -160,7 +169,7 @@ export class EntityManager {
       }
     }
 
-    return { orbsCollected, hitHazard, collectedPowerups };
+    return { orbsCollected, hitHazard, collectedPowerups, dodges };
   }
 
   /**

@@ -26,6 +26,8 @@ export class Game {
     this.score = 0;
     this.elapsedTime = 0;
     this.difficultyTier = 1;
+    this.dodgesCount = 0;
+    this.lastDistanceScored = 0;
     this.level2Countdown = 0;
     this.level2Cleared = false;
     this.bestScore = this._loadBestScore();
@@ -145,6 +147,8 @@ export class Game {
     this.score = 0;
     this.elapsedTime = 0;
     this.difficultyTier = 1;
+    this.dodgesCount = 0;
+    this.lastDistanceScored = 0;
     this.level2Countdown = 0;
     this.level2Cleared = false;
     this.shakeTimer = 0;
@@ -212,18 +216,27 @@ export class Game {
     }
 
     this.elapsedTime += dt;
-    this.score += dt * 10;
+    this.score += dt * CONFIG.SCORING.SURVIVAL_PER_SEC * this.difficultyTier;
 
     const nextTier = Math.min(
       CONFIG.DIFFICULTY.MAX_TIER,
       1 + Math.floor(this.elapsedTime / CONFIG.DIFFICULTY.TIER_DURATION)
     );
     if (nextTier > this.difficultyTier) {
+      const completedTier = this.difficultyTier;
+      const levelBonus = completedTier * CONFIG.SCORING.LEVEL_COMPLETE_BASE;
+      this.score += levelBonus;
       this.difficultyTier = nextTier;
       this.arena.setDifficulty(this.difficultyTier);
       if (this.difficultyTier === 2 && !this.level2Cleared) {
         this.level2Countdown = 25.0;
       }
+      this._spawnPopup(
+        CONFIG.CANVAS_WIDTH / 2,
+        44,
+        `LEVEL ${completedTier} COMPLETE! +${levelBonus}`,
+        CONFIG.COLORS.ORB
+      );
       this._spawnPopup(
         CONFIG.CANVAS_WIDTH / 2,
         64,
@@ -273,6 +286,10 @@ export class Game {
     this.player.update(dt, this.input);
     this.arena.applyPlatformCarry(this.player, dt);
 
+    const deltaDist = Math.max(0, this.player.distanceTraveled - this.lastDistanceScored);
+    this.lastDistanceScored = this.player.distanceTraveled;
+    this.score += deltaDist * CONFIG.SCORING.DISTANCE_PER_PX;
+
     const boundaryState = this.arena.applyBoundaryCollision(this.player, dt);
     this.arena.resolveCollision(this.player);
 
@@ -281,12 +298,18 @@ export class Game {
       boundaryState.outside || !this.arena.isInside(this.player.x, this.player.y, this.player.radius);
     this.player.outsideZone = outsideSafeZone;
 
-    const { orbsCollected, hitHazard, collectedPowerups } = this.entities.update(
+    const { orbsCollected, hitHazard, collectedPowerups, dodges } = this.entities.update(
       dt,
       this.arena,
       this.player,
       this.difficultyTier
     );
+    if (dodges > 0) {
+      this.dodgesCount += dodges;
+      const dodgePts = dodges * CONFIG.SCORING.AVOIDANCE_BONUS;
+      this.score += dodgePts;
+      this._spawnPopup(this.player.x, this.player.y - 26, `+${dodgePts} DODGE!`, '#67e8f9');
+    }
     if (orbsCollected > 0) {
       const prevHealth = this.player.health;
       this.score += orbsCollected * CONFIG.ENTITIES.ORB_SCORE;
@@ -516,7 +539,9 @@ export class Game {
     if (this.ui.gameOverReason) {
       this.ui.gameOverReason.textContent = reason;
     }
-    this.ui.finalStats.textContent = `Score: ${finalScore} \u2022 Time: ${this.elapsedTime.toFixed(1)}s`;
+    this.ui.finalStats.textContent =
+      `Score: ${finalScore} \u2022 Time: ${this.elapsedTime.toFixed(1)}s \u2022 ` +
+      `Dist: ${Math.round(this.player.distanceTraveled)}px \u2022 Dodges: ${this.dodgesCount}`;
     this._updateHUD();
     this._syncOverlays();
   }

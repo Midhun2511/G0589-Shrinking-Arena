@@ -38,6 +38,14 @@ export const CONFIG = {
     MAX_TIER: 8,
   },
 
+  SCORING: {
+    SURVIVAL_PER_SEC: 10,
+    DISTANCE_PER_PX: 0.04,
+    AVOIDANCE_BONUS: 25,
+    NEAR_MISS_MARGIN: 26,
+    LEVEL_COMPLETE_BASE: 250,
+  },
+
   PLAYER: {
     RADIUS: 13,
     SPEED: 255,
