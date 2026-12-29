@@ -27,27 +27,106 @@ export class Game {
     this.elapsedTime = 0;
     this.bestScore = this._loadBestScore();
     this.lastFrameTime = 0;
+    this.accumulator = 0;
+    this.fps = CONFIG.LOOP.TARGET_FPS;
+    this._fpsFrames = 0;
+    this._fpsTimer = 0;
     this.rafId = null;
 
+    this._onResize = () => this._configureCanvas();
+    this._onVisibilityChange = () => {
+      if (document.hidden && this.state === CONFIG.GAME_STATES.PLAYING) {
+        this.togglePause();
+      }
+      this.lastFrameTime = performance.now();
+      this.accumulator = 0;
+    };
+
+    window.addEventListener('resize', this._onResize);
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
+
+    this._configureCanvas();
     this._bindUI();
     this._syncOverlays();
     this._updateHUD();
   }
 
-  /** Starts the requestAnimationFrame loop. */
+  /**
+   * Configures the canvas backing resolution for HiDPI displays and scales
+   * its CSS dimensions to fit the viewport while preserving the 3:2 aspect ratio.
+   */
+  _configureCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.LOOP.MAX_DPR);
+    const logicalWidth = CONFIG.CANVAS_WIDTH;
+    const logicalHeight = CONFIG.CANVAS_HEIGHT;
+
+    this.canvas.width = Math.round(logicalWidth * dpr);
+    this.canvas.height = Math.round(logicalHeight * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const stage = this.canvas.parentElement;
+    if (stage) {
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const scale = Math.min(rect.width / logicalWidth, rect.height / logicalHeight);
+        this.canvas.style.width = `${Math.floor(logicalWidth * scale)}px`;
+        this.canvas.style.height = `${Math.floor(logicalHeight * scale)}px`;
+      }
+    }
+  }
+
+  /** Starts the requestAnimationFrame loop with fixed-timestep frame-rate management. */
   startLoop() {
+    if (this.rafId !== null) return;
     this.lastFrameTime = performance.now();
+    this.accumulator = 0;
+
     const tick = (now) => {
-      const dt = Math.min(0.05, Math.max(0, (now - this.lastFrameTime) / 1000));
+      const frameTime = Math.min(
+        CONFIG.LOOP.MAX_FRAME_TIME,
+        Math.max(0, (now - this.lastFrameTime) / 1000)
+      );
       this.lastFrameTime = now;
 
-      this._update(dt);
+      this._updateFps(frameTime);
+      this._handleGlobalInput();
+
+      if (this.state === CONFIG.GAME_STATES.PLAYING) {
+        this.accumulator += frameTime;
+        const fixedDt = CONFIG.LOOP.FIXED_DT;
+        while (this.accumulator >= fixedDt) {
+          this._update(fixedDt);
+          this.accumulator -= fixedDt;
+          if (this.state !== CONFIG.GAME_STATES.PLAYING) {
+            this.accumulator = 0;
+            break;
+          }
+        }
+      }
+
       this._render();
       this.input.endFrame();
 
       this.rafId = requestAnimationFrame(tick);
     };
+
     this.rafId = requestAnimationFrame(tick);
+  }
+
+  /** Stops the animation loop. */
+  stopLoop() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  /** Cleans up loop and event listeners. */
+  destroy() {
+    this.stopLoop();
+    this.input.destroy();
+    window.removeEventListener('resize', this._onResize);
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
   }
 
   /** Starts or restarts a fresh game run. */
@@ -72,11 +151,8 @@ export class Game {
     this._syncOverlays();
   }
 
-  /**
-   * Advances simulation state for one frame.
-   * @param {number} dt
-   */
-  _update(dt) {
+  /** Handles keyboard shortcuts for pause and menu start/restart. */
+  _handleGlobalInput() {
     if (this.input.consumeAnyPress(['KeyP', 'Escape'])) {
       if (
         this.state === CONFIG.GAME_STATES.PLAYING ||
@@ -87,6 +163,36 @@ export class Game {
       }
     }
 
+    if (
+      (this.state === CONFIG.GAME_STATES.MENU || this.state === CONFIG.GAME_STATES.GAME_OVER) &&
+      this.input.consumeAnyPress(['Enter'])
+    ) {
+      this.startNewGame();
+    }
+  }
+
+  /**
+   * Tracks smoothed FPS once every 0.5 seconds.
+   * @param {number} frameTime
+   */
+  _updateFps(frameTime) {
+    this._fpsFrames += 1;
+    this._fpsTimer += frameTime;
+    if (this._fpsTimer >= 0.5) {
+      this.fps = Math.round(this._fpsFrames / this._fpsTimer);
+      this._fpsFrames = 0;
+      this._fpsTimer = 0;
+      if (this.ui.hudFps) {
+        this.ui.hudFps.textContent = String(this.fps);
+      }
+    }
+  }
+
+  /**
+   * Advances simulation state for one fixed timestep.
+   * @param {number} dt
+   */
+  _update(dt) {
     if (this.state !== CONFIG.GAME_STATES.PLAYING) {
       return;
     }
@@ -111,13 +217,16 @@ export class Game {
     this._updateHUD();
   }
 
-  /** Renders the full 2D Canvas scene. */
+  /** Renders the full 2D Canvas scene using logical coordinates. */
   _render() {
-    const { ctx, canvas } = this;
-    ctx.fillStyle = CONFIG.COLORS.BACKGROUND;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const { ctx } = this;
+    const width = CONFIG.CANVAS_WIDTH;
+    const height = CONFIG.CANVAS_HEIGHT;
 
-    this.arena.render(ctx, canvas.width, canvas.height);
+    ctx.fillStyle = CONFIG.COLORS.BACKGROUND;
+    ctx.fillRect(0, 0, width, height);
+
+    this.arena.render(ctx, width, height);
     this.entities.render(ctx);
     this.player.render(ctx);
   }

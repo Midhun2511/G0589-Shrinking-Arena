@@ -11,7 +11,7 @@ export class InputHandler {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
         event.preventDefault();
       }
-      if (!this.keys.has(code)) {
+      if (!event.repeat && !this.keys.has(code)) {
         this.justPressed.add(code);
       }
       this.keys.add(code);
@@ -51,6 +51,15 @@ export class InputHandler {
     }
 
     return { x, y };
+  }
+
+  /**
+   * Checks whether a key is currently held down.
+   * @param {string} code
+   * @returns {boolean}
+   */
+  isDown(code) {
+    return this.keys.has(code);
   }
 
   /**

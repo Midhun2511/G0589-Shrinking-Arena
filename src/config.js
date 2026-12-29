@@ -6,6 +6,13 @@ export const CONFIG = {
   CANVAS_HEIGHT: 640,
   BEST_SCORE_KEY: 'g0589_shrinking_arena_best',
 
+  LOOP: {
+    TARGET_FPS: 60,
+    FIXED_DT: 1 / 60,
+    MAX_FRAME_TIME: 0.1,
+    MAX_DPR: 2,
+  },
+
   GAME_STATES: {
     MENU: 'MENU',
     PLAYING: 'PLAYING',
