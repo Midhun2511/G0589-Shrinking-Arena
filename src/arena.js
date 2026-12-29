@@ -188,6 +188,7 @@ export class Arena {
     this.radius = this.initialRadius;
     this.shrinkRate = CONFIG.ARENA.BASE_SHRINK_RATE;
     this.pulsePhase = 0;
+    this.contractionPhase = 0;
 
     const cx = this.centerX;
     const cy = this.centerY;
@@ -212,6 +213,9 @@ export class Arena {
     );
     this.radius = Math.max(this.minRadius, this.radius - this.shrinkRate * dt);
     this.pulsePhase += dt * 4;
+    if (this.radius > this.minRadius) {
+      this.contractionPhase = (this.contractionPhase + dt * (this.shrinkRate * 0.12)) % 1;
+    }
 
     const damping = Math.exp(-8 * dt);
     for (let i = 0; i < this.solidObjects.length; i += 1) {
@@ -254,6 +258,18 @@ export class Arena {
   }
 
   /**
+   * Returns clearance in pixels between a circle's outer edge and the shrinking boundary.
+   * @param {number} x
+   * @param {number} y
+   * @param {number} entityRadius
+   * @returns {number}
+   */
+  getDistanceToBoundary(x, y, entityRadius = 0) {
+    const dist = Math.hypot(x - this.centerX, y - this.centerY);
+    return this.radius - (dist + entityRadius);
+  }
+
+  /**
    * Checks whether a circle is fully inside the safe arena boundary.
    * @param {number} x
    * @param {number} y
@@ -261,8 +277,7 @@ export class Arena {
    * @returns {boolean}
    */
   isInside(x, y, entityRadius = 0) {
-    const dist = Math.hypot(x - this.centerX, y - this.centerY);
-    return dist + entityRadius <= this.radius;
+    return this.getDistanceToBoundary(x, y, entityRadius) >= 0;
   }
 
   /**
@@ -368,13 +383,14 @@ export class Arena {
    * @param {CanvasRenderingContext2D} ctx
    * @param {number} width
    * @param {number} height
+   * @param {{ x: number, y: number, radius: number }} [player]
    */
-  render(ctx, width, height) {
+  render(ctx, width, height, player = null) {
     ctx.save();
 
     this._renderFloor(ctx, width, height);
     this._renderStructures(ctx);
-    this._renderBoundaries(ctx, width, height);
+    this._renderBoundaries(ctx, width, height, player);
 
     ctx.restore();
   }
@@ -514,8 +530,9 @@ export class Arena {
    * @param {CanvasRenderingContext2D} ctx
    * @param {number} width
    * @param {number} height
+   * @param {{ x: number, y: number, radius: number } | null} player
    */
-  _renderBoundaries(ctx, width, height) {
+  _renderBoundaries(ctx, width, height, player) {
     // Outer initial-arena reference ring
     ctx.setLineDash([8, 8]);
     ctx.strokeStyle = CONFIG.COLORS.OUTER_REF_RING;
@@ -532,11 +549,26 @@ export class Arena {
     ctx.arc(this.centerX, this.centerY, this.radius, 0, Math.PI * 2, true);
     ctx.fill('evenodd');
 
-    // Active shrinking boundary ring
-    const isCritical = this.getPercentRemaining() <= 25;
+    const nearBoundary =
+      player !== null && this.getDistanceToBoundary(player.x, player.y, player.radius) <= 32;
+    const isCritical = this.getPercentRemaining() <= 25 || nearBoundary;
     const ringColor = isCritical ? CONFIG.COLORS.ARENA_RING_WARN : CONFIG.COLORS.ARENA_RING;
     const pulseWidth = 3 + Math.sin(this.pulsePhase) * 0.8;
 
+    // Animated inward contraction wave when arena is actively shrinking
+    if (this.radius > this.minRadius + 8) {
+      const waveRadius = Math.max(this.minRadius, this.radius - this.contractionPhase * 18);
+      const waveAlpha = (1 - this.contractionPhase) * 0.35;
+      ctx.strokeStyle = isCritical
+        ? `rgba(251, 113, 133, ${waveAlpha.toFixed(3)})`
+        : `rgba(34, 211, 238, ${waveAlpha.toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(this.centerX, this.centerY, waveRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Active shrinking boundary ring
     ctx.strokeStyle = ringColor;
     ctx.lineWidth = pulseWidth;
     ctx.shadowColor = ringColor;
@@ -545,7 +577,7 @@ export class Arena {
     ctx.arc(this.centerX, this.centerY, this.radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Subtle perimeter tick marks
+    // Perimeter tick marks + inward contraction chevrons
     ctx.shadowBlur = 0;
     ctx.strokeStyle = ringColor;
     ctx.lineWidth = 1.5;
@@ -559,5 +591,28 @@ export class Arena {
       ctx.lineTo(this.centerX + Math.cos(angle) * outer, this.centerY + Math.sin(angle) * outer);
     }
     ctx.stroke();
+
+    if (this.radius > this.minRadius) {
+      const chevrons = 8;
+      const tipDist = this.radius - 13;
+      ctx.beginPath();
+      for (let i = 0; i < chevrons; i += 1) {
+        const angle = (i / chevrons) * Math.PI * 2;
+        const tipX = this.centerX + Math.cos(angle) * tipDist;
+        const tipY = this.centerY + Math.sin(angle) * tipDist;
+        const wingDist = tipDist + 6;
+        const spread = 0.045;
+        ctx.moveTo(
+          this.centerX + Math.cos(angle - spread) * wingDist,
+          this.centerY + Math.sin(angle - spread) * wingDist
+        );
+        ctx.lineTo(tipX, tipY);
+        ctx.lineTo(
+          this.centerX + Math.cos(angle + spread) * wingDist,
+          this.centerY + Math.sin(angle + spread) * wingDist
+        );
+      }
+      ctx.stroke();
+    }
   }
 }

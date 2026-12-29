@@ -229,7 +229,7 @@ export class Game {
     ctx.fillStyle = CONFIG.COLORS.BACKGROUND;
     ctx.fillRect(0, 0, width, height);
 
-    this.arena.render(ctx, width, height);
+    this.arena.render(ctx, width, height, this.player);
     this.entities.render(ctx);
     this.player.render(ctx);
   }
