@@ -31,7 +31,11 @@ export const CONFIG = {
 
   PLAYER: {
     RADIUS: 13,
-    SPEED: 250,
+    SPEED: 255,
+    ACCELERATION: 18,
+    FRICTION: 14,
+    TURN_SPEED: 16,
+    SPRITE_SIZE: 44,
     DASH_SPEED: 620,
     DASH_DURATION: 0.14,
     DASH_COOLDOWN: 1.1,

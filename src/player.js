@@ -1,7 +1,21 @@
 import { CONFIG } from './config.js';
 
 /**
- * Controllable player entity with movement, dash, and motion trail.
+ * Interpolates shortest angular distance between two angles in radians.
+ * @param {number} current
+ * @param {number} target
+ * @param {number} t
+ * @returns {number}
+ */
+function lerpAngle(current, target, t) {
+  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * t;
+}
+
+/**
+ * Controllable player character with procedural sprite rendering,
+ * idle breathing animation, directional facing, and smooth keyboard movement.
  */
 export class Player {
   /**
@@ -12,62 +26,166 @@ export class Player {
     this.startX = startX;
     this.startY = startY;
     this.radius = CONFIG.PLAYER.RADIUS;
+    this.sprite = this._createSprite();
     this.reset();
   }
 
-  /** Resets player position, dash timers, and trail. */
+  /**
+   * Builds an offscreen canvas sprite for crisp, rotatable character rendering.
+   * @returns {HTMLCanvasElement}
+   */
+  _createSprite() {
+    const size = CONFIG.PLAYER.SPRITE_SIZE;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const sctx = canvas.getContext('2d');
+
+    const c = size / 2;
+    sctx.translate(c, c);
+
+    // Side stabilizer wings
+    sctx.fillStyle = '#0f172a';
+    sctx.strokeStyle = '#38bdf8';
+    sctx.lineWidth = 1.6;
+    sctx.beginPath();
+    sctx.moveTo(-10, -13);
+    sctx.lineTo(4, -9);
+    sctx.lineTo(-4, -4);
+    sctx.closePath();
+    sctx.fill();
+    sctx.stroke();
+
+    sctx.beginPath();
+    sctx.moveTo(-10, 13);
+    sctx.lineTo(4, 9);
+    sctx.lineTo(-4, 4);
+    sctx.closePath();
+    sctx.fill();
+    sctx.stroke();
+
+    // Main armored chassis (pointing +X)
+    sctx.fillStyle = '#1e293b';
+    sctx.strokeStyle = '#67e8f9';
+    sctx.lineWidth = 2;
+    sctx.beginPath();
+    sctx.moveTo(15, 0);
+    sctx.lineTo(3, -10);
+    sctx.lineTo(-11, -7);
+    sctx.lineTo(-8, 0);
+    sctx.lineTo(-11, 7);
+    sctx.lineTo(3, 10);
+    sctx.closePath();
+    sctx.fill();
+    sctx.stroke();
+
+    // Forward directional visor
+    sctx.fillStyle = '#a5f3fc';
+    sctx.beginPath();
+    sctx.moveTo(12, 0);
+    sctx.lineTo(4, -4.5);
+    sctx.lineTo(4, 4.5);
+    sctx.closePath();
+    sctx.fill();
+
+    return canvas;
+  }
+
+  /** Resets player position, velocity, orientation, and animation timers. */
   reset() {
     this.x = this.startX;
     this.y = this.startY;
-    this.lastMoveX = 1;
-    this.lastMoveY = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.facingAngle = -Math.PI / 2;
+    this.isMoving = false;
+    this.idlePhase = 0;
+    this.movePhase = 0;
     this.dashTimer = 0;
     this.dashCooldownTimer = 0;
-    this.dashDirX = 1;
-    this.dashDirY = 0;
+    this.dashDirX = 0;
+    this.dashDirY = -1;
     this.trail = [];
   }
 
   /**
-   * Updates player position and dash state.
+   * Advances only the idle animation (used on menu/preview).
+   * @param {number} dt Delta time in seconds.
+   */
+  updateIdle(dt) {
+    this.idlePhase += dt * 3.4;
+  }
+
+  /**
+   * Updates smooth keyboard movement, directional orientation, dash, and animations.
    * @param {number} dt Delta time in seconds.
    * @param {import('./input.js').InputHandler} input
    */
   update(dt, input) {
+    this.idlePhase += dt * 3.4;
+
     if (this.dashCooldownTimer > 0) {
       this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
     }
 
     const move = input.getMovementVector();
-    if (move.x !== 0 || move.y !== 0) {
-      this.lastMoveX = move.x;
-      this.lastMoveY = move.y;
+    const hasInput = move.x !== 0 || move.y !== 0;
+    this.isMoving = hasInput;
+
+    if (hasInput) {
+      const targetAngle = Math.atan2(move.y, move.x);
+      const turnFactor = 1 - Math.exp(-CONFIG.PLAYER.TURN_SPEED * dt);
+      this.facingAngle = lerpAngle(this.facingAngle, targetAngle, turnFactor);
+      this.movePhase += dt * 14;
     }
 
+    // Trigger directional dash
     if (input.consumeAnyPress(['Space']) && this.dashCooldownTimer <= 0 && this.dashTimer <= 0) {
       this.dashTimer = CONFIG.PLAYER.DASH_DURATION;
       this.dashCooldownTimer = CONFIG.PLAYER.DASH_COOLDOWN;
-      this.dashDirX = move.x !== 0 || move.y !== 0 ? move.x : this.lastMoveX;
-      this.dashDirY = move.x !== 0 || move.y !== 0 ? move.y : this.lastMoveY;
+      if (hasInput) {
+        this.dashDirX = move.x;
+        this.dashDirY = move.y;
+        this.facingAngle = Math.atan2(move.y, move.x);
+      } else {
+        this.dashDirX = Math.cos(this.facingAngle);
+        this.dashDirY = Math.sin(this.facingAngle);
+      }
     }
 
     if (this.dashTimer > 0) {
       this.dashTimer = Math.max(0, this.dashTimer - dt);
-      this.x += this.dashDirX * CONFIG.PLAYER.DASH_SPEED * dt;
-      this.y += this.dashDirY * CONFIG.PLAYER.DASH_SPEED * dt;
+      this.vx = this.dashDirX * CONFIG.PLAYER.DASH_SPEED;
+      this.vy = this.dashDirY * CONFIG.PLAYER.DASH_SPEED;
     } else {
-      this.x += move.x * CONFIG.PLAYER.SPEED * dt;
-      this.y += move.y * CONFIG.PLAYER.SPEED * dt;
+      const targetVx = move.x * CONFIG.PLAYER.SPEED;
+      const targetVy = move.y * CONFIG.PLAYER.SPEED;
+      const rate = hasInput ? CONFIG.PLAYER.ACCELERATION : CONFIG.PLAYER.FRICTION;
+      const blend = 1 - Math.exp(-rate * dt);
+      this.vx += (targetVx - this.vx) * blend;
+      this.vy += (targetVy - this.vy) * blend;
+
+      if (!hasInput && Math.hypot(this.vx, this.vy) < 1) {
+        this.vx = 0;
+        this.vy = 0;
+      }
     }
 
-    this.trail.push({ x: this.x, y: this.y });
-    if (this.trail.length > CONFIG.PLAYER.TRAIL_LENGTH) {
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    if (Math.hypot(this.vx, this.vy) > 15) {
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > CONFIG.PLAYER.TRAIL_LENGTH) {
+        this.trail.shift();
+      }
+    } else if (this.trail.length > 0) {
       this.trail.shift();
     }
   }
 
   /**
-   * Renders the player's trail, body, and dash cooldown indicator.
+   * Renders the motion trail, idle/movement aura, directional sprite, and dash indicator.
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
@@ -76,30 +194,72 @@ export class Player {
     // Motion trail
     for (let i = 0; i < this.trail.length; i += 1) {
       const point = this.trail[i];
-      const alpha = ((i + 1) / this.trail.length) * 0.28;
-      const r = this.radius * ((i + 1) / this.trail.length) * 0.85;
+      const progress = (i + 1) / this.trail.length;
+      const alpha = progress * (this.dashTimer > 0 ? 0.42 : 0.24);
+      const r = this.radius * progress * 0.72;
       ctx.fillStyle = `rgba(56, 189, 248, ${alpha.toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(point.x, point.y, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Main player disc
     const isDashing = this.dashTimer > 0;
-    const color = isDashing ? CONFIG.COLORS.PLAYER_DASH : CONFIG.COLORS.PLAYER;
-    ctx.fillStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = isDashing ? 20 : 12;
+    const speedRatio = Math.min(1, Math.hypot(this.vx, this.vy) / CONFIG.PLAYER.SPEED);
+    const idlePulse = Math.sin(this.idlePhase);
+    const breathScale = this.isMoving ? 1 : 1 + idlePulse * 0.055;
+    const hoverOffsetY = this.isMoving ? 0 : idlePulse * 1.6;
+
+    // Subtle idle/cooldown ring around player
+    ctx.strokeStyle = isDashing ? CONFIG.COLORS.PLAYER_DASH : 'rgba(56, 189, 248, 0.28)';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+    ctx.arc(this.x, this.y, this.radius + 5 + idlePulse * 0.8, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (this.dashCooldownTimer > 0) {
+      const readyRatio = 1 - this.dashCooldownTimer / CONFIG.PLAYER.DASH_COOLDOWN;
+      ctx.strokeStyle = CONFIG.COLORS.ARENA_RING;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(
+        this.x,
+        this.y,
+        this.radius + 5,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * readyRatio
+      );
+      ctx.stroke();
+    }
+
+    // Draw rotated character sprite
+    ctx.translate(this.x, this.y + hoverOffsetY);
+    ctx.rotate(this.facingAngle);
+    ctx.scale(breathScale, breathScale);
+
+    // Rear directional thruster flame when moving or dashing
+    if (speedRatio > 0.1 || isDashing) {
+      const flicker = 0.8 + Math.sin(this.movePhase * 2.2) * 0.2;
+      const flameLen = (isDashing ? 18 : 11 * speedRatio) * flicker;
+      ctx.fillStyle = isDashing ? '#a5f3fc' : '#38bdf8';
+      ctx.beginPath();
+      ctx.moveTo(-9, -4);
+      ctx.lineTo(-9 - flameLen, 0);
+      ctx.lineTo(-9, 4);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Glowing energy core behind/inside sprite
+    ctx.fillStyle = isDashing ? '#a5f3fc' : `rgba(34, 211, 238, ${(0.55 + idlePulse * 0.2).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(-2, 0, 3.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Inner core dot
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#06101c';
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.radius * 0.42, 0, Math.PI * 2);
-    ctx.fill();
+    // Draw pre-rendered sprite
+    const half = CONFIG.PLAYER.SPRITE_SIZE / 2;
+    ctx.shadowColor = isDashing ? CONFIG.COLORS.PLAYER_DASH : CONFIG.COLORS.PLAYER;
+    ctx.shadowBlur = isDashing ? 18 : 10;
+    ctx.drawImage(this.sprite, -half, -half);
 
     ctx.restore();
   }

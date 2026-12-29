@@ -102,6 +102,8 @@ export class Game {
             break;
           }
         }
+      } else if (this.state === CONFIG.GAME_STATES.MENU) {
+        this.player.updateIdle(frameTime);
       }
 
       this._render();
