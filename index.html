@@ -22,6 +22,10 @@
         <span id="hudArena" class="hud-value">100%</span>
       </div>
       <div class="hud-item">
+        <span class="hud-label">HP</span>
+        <span id="hudHealth" class="hud-value">100%</span>
+      </div>
+      <div class="hud-item">
         <span class="hud-label">BEST</span>
         <span id="hudBest" class="hud-value">0</span>
       </div>
@@ -63,7 +67,7 @@
 
       <section id="gameOverOverlay" class="overlay" aria-label="Game Over">
         <div class="panel">
-          <p class="eyebrow eyebrow--danger">ARENA BREACH</p>
+          <p id="gameOverReason" class="eyebrow eyebrow--danger">ELIMINATED</p>
           <h2>GAME OVER</h2>
           <p id="finalStats" class="subtitle">Score: 0 &bull; Time: 0.0s</p>
           <button id="restartBtn" class="btn btn--primary" type="button">PLAY AGAIN</button>

@@ -39,7 +39,7 @@ body {
 .hud {
   width: min(960px, 100%);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 10px;
   padding: 10px 16px;
   background: rgba(13, 20, 36, 0.72);
@@ -66,6 +66,10 @@ body {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--accent-strong);
+}
+
+.hud-value--danger {
+  color: var(--danger);
 }
 
 .canvas-stage {

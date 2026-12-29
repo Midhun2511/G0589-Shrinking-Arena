@@ -105,7 +105,43 @@ export class Player {
     this.dashCooldownTimer = 0;
     this.dashDirX = 0;
     this.dashDirY = -1;
+    this.maxHealth = CONFIG.PLAYER.MAX_HEALTH;
+    this.health = this.maxHealth;
+    this.damageFlashTimer = 0;
+    this.hazardInvulnTimer = 0;
+    this.outsideZone = false;
     this.trail = [];
+  }
+
+  /**
+   * Applies damage to the player and returns true if eliminated.
+   * @param {number} amount
+   * @param {boolean} isHazard
+   * @returns {boolean}
+   */
+  takeDamage(amount, isHazard = false) {
+    if (isHazard && this.hazardInvulnTimer > 0) {
+      return false;
+    }
+    this.health = Math.max(0, this.health - amount);
+    this.damageFlashTimer = 0.16;
+    if (isHazard) {
+      this.hazardInvulnTimer = CONFIG.PLAYER.HAZARD_INVULN;
+    }
+    return this.health <= 0;
+  }
+
+  /**
+   * Restores player health up to maxHealth.
+   * @param {number} amount
+   */
+  heal(amount) {
+    this.health = Math.min(this.maxHealth, this.health + amount);
+  }
+
+  /** @returns {number} */
+  getHealthPercent() {
+    return Math.max(0, Math.min(100, Math.round((this.health / this.maxHealth) * 100)));
   }
 
   /**
@@ -123,6 +159,13 @@ export class Player {
    */
   update(dt, input) {
     this.idlePhase += dt * 3.4;
+
+    if (this.damageFlashTimer > 0) {
+      this.damageFlashTimer = Math.max(0, this.damageFlashTimer - dt);
+    }
+    if (this.hazardInvulnTimer > 0) {
+      this.hazardInvulnTimer = Math.max(0, this.hazardInvulnTimer - dt);
+    }
 
     if (this.dashCooldownTimer > 0) {
       this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
@@ -209,9 +252,14 @@ export class Player {
     const breathScale = this.isMoving ? 1 : 1 + idlePulse * 0.055;
     const hoverOffsetY = this.isMoving ? 0 : idlePulse * 1.6;
 
-    // Subtle idle/cooldown ring around player
-    ctx.strokeStyle = isDashing ? CONFIG.COLORS.PLAYER_DASH : 'rgba(56, 189, 248, 0.28)';
-    ctx.lineWidth = 1.5;
+    // Subtle idle/cooldown/damage ring around player
+    const takingDamage = this.outsideZone || this.damageFlashTimer > 0;
+    ctx.strokeStyle = takingDamage
+      ? CONFIG.COLORS.ARENA_RING_WARN
+      : isDashing
+        ? CONFIG.COLORS.PLAYER_DASH
+        : 'rgba(56, 189, 248, 0.28)';
+    ctx.lineWidth = takingDamage ? 2.5 : 1.5;
     ctx.beginPath();
     ctx.arc(this.x, this.y, this.radius + 5 + idlePulse * 0.8, 0, Math.PI * 2);
     ctx.stroke();

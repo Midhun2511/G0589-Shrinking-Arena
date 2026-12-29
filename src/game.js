@@ -204,17 +204,36 @@ export class Game {
 
     this.arena.update(dt);
     this.player.update(dt, this.input);
+
+    const boundaryState = this.arena.applyBoundaryCollision(this.player, dt);
     this.arena.resolveCollision(this.player);
+
+    // Re-check safe zone after resolving walls/obstacles
+    const outsideSafeZone =
+      boundaryState.outside || !this.arena.isInside(this.player.x, this.player.y, this.player.radius);
+    this.player.outsideZone = outsideSafeZone;
 
     const { orbsCollected, hitHazard } = this.entities.update(dt, this.arena, this.player);
     if (orbsCollected > 0) {
       this.score += orbsCollected * CONFIG.ENTITIES.ORB_SCORE;
       this.arena.expand(orbsCollected * CONFIG.ARENA.ORB_EXPANSION_BONUS);
+      this.player.heal(orbsCollected * CONFIG.PLAYER.ORB_HEAL);
     }
 
-    if (hitHazard || !this.arena.isInside(this.player.x, this.player.y, this.player.radius)) {
-      this._triggerGameOver();
-      return;
+    if (outsideSafeZone) {
+      const eliminatedByZone = this.player.takeDamage(CONFIG.PLAYER.OUTSIDE_DAMAGE_PER_SEC * dt);
+      if (eliminatedByZone) {
+        this._triggerGameOver('OUTSIDE SAFE ZONE — ELIMINATED');
+        return;
+      }
+    }
+
+    if (hitHazard) {
+      const eliminatedByHazard = this.player.takeDamage(CONFIG.PLAYER.HAZARD_DAMAGE, true);
+      if (eliminatedByHazard) {
+        this._triggerGameOver('HAZARD IMPACT — ELIMINATED');
+        return;
+      }
     }
 
     this._updateHUD();
@@ -234,13 +253,19 @@ export class Game {
     this.player.render(ctx);
   }
 
-  /** Transitions to GAME_OVER and persists high score. */
-  _triggerGameOver() {
+  /**
+   * Transitions to GAME_OVER and persists high score.
+   * @param {string} [reason]
+   */
+  _triggerGameOver(reason = 'ARENA BREACH') {
     this.state = CONFIG.GAME_STATES.GAME_OVER;
     const finalScore = Math.floor(this.score);
     if (finalScore > this.bestScore) {
       this.bestScore = finalScore;
       this._saveBestScore(this.bestScore);
+    }
+    if (this.ui.gameOverReason) {
+      this.ui.gameOverReason.textContent = reason;
     }
     this.ui.finalStats.textContent = `Score: ${finalScore} \u2022 Time: ${this.elapsedTime.toFixed(1)}s`;
     this._updateHUD();
@@ -269,6 +294,11 @@ export class Game {
     this.ui.hudTime.textContent = `${this.elapsedTime.toFixed(1)}s`;
     this.ui.hudArena.textContent = `${this.arena.getPercentRemaining()}%`;
     this.ui.hudBest.textContent = String(this.bestScore);
+    if (this.ui.hudHealth) {
+      const hpPct = this.player.getHealthPercent();
+      this.ui.hudHealth.textContent = `${hpPct}%`;
+      this.ui.hudHealth.classList.toggle('hud-value--danger', hpPct <= 35);
+    }
   }
 
   /** @returns {number} */

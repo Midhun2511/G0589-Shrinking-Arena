@@ -281,6 +281,33 @@ export class Arena {
   }
 
   /**
+   * Handles physical collision with the shrinking boundary, applying inward
+   * barrier resistance when the entity touches or crosses outside the safe zone.
+   * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} entity
+   * @param {number} dt
+   * @returns {{ outside: boolean, clearance: number }}
+   */
+  applyBoundaryCollision(entity, dt) {
+    const clearance = this.getDistanceToBoundary(entity.x, entity.y, entity.radius);
+    if (clearance >= 0) {
+      return { outside: false, clearance };
+    }
+
+    const dx = this.centerX - entity.x;
+    const dy = this.centerY - entity.y;
+    const dist = Math.hypot(dx, dy) || 0.0001;
+    const nx = dx / dist;
+    const ny = dy / dist;
+
+    // Gentle inward barrier pushback toward the safe zone center
+    const push = Math.min(-clearance, CONFIG.PLAYER.BOUNDARY_PUSHBACK * dt);
+    entity.x += nx * push;
+    entity.y += ny * push;
+
+    return { outside: true, clearance };
+  }
+
+  /**
    * Checks whether a circle overlaps any wall, obstacle, or solid object.
    * @param {number} x
    * @param {number} y
@@ -682,7 +709,12 @@ export class Arena {
       ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const label = nearBoundary ? '! DANGER: EDGE PROXIMITY !' : '! BOUNDARY CRITICAL !';
+      const label =
+        clearance < 0
+          ? '! OUTSIDE SAFE ZONE — TAKING DAMAGE !'
+          : nearBoundary
+            ? '! DANGER: EDGE PROXIMITY !'
+            : '! BOUNDARY CRITICAL !';
       ctx.fillText(label, this.centerX, 14);
     }
   }
