@@ -144,6 +144,11 @@ export class Player {
     return Math.max(0, Math.min(100, Math.round((this.health / this.maxHealth) * 100)));
   }
 
+  /** @returns {boolean} */
+  isInvulnerable() {
+    return this.hazardInvulnTimer > 0 || this.dashTimer > 0;
+  }
+
   /**
    * Advances only the idle animation (used on menu/preview).
    * @param {number} dt Delta time in seconds.
@@ -279,10 +284,39 @@ export class Player {
       ctx.stroke();
     }
 
-    // Draw rotated character sprite
+    // Invulnerability shield aura & blink
+    const invuln = this.hazardInvulnTimer > 0;
+    if (invuln) {
+      ctx.strokeStyle = 'rgba(165, 243, 252, 0.75)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius + 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Floating micro health bar when damaged
+    if (this.health < this.maxHealth) {
+      const barW = 30;
+      const barH = 4;
+      const bx = this.x - barW / 2;
+      const by = this.y - this.radius - 14;
+      const ratio = Math.max(0, this.health / this.maxHealth);
+
+      ctx.fillStyle = 'rgba(6, 9, 17, 0.85)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+      ctx.fillStyle = ratio <= 0.35 ? CONFIG.COLORS.ARENA_RING_WARN : CONFIG.COLORS.ORB;
+      ctx.fillRect(bx, by, barW * ratio, barH);
+    }
+
+    // Draw rotated character sprite (with invulnerability flicker)
     ctx.translate(this.x, this.y + hoverOffsetY);
     ctx.rotate(this.facingAngle);
     ctx.scale(breathScale, breathScale);
+    if (invuln && Math.sin(this.hazardInvulnTimer * 36) < 0) {
+      ctx.globalAlpha = 0.38;
+    }
 
     // Rear directional thruster flame when moving or dashing
     if (speedRatio > 0.1 || isDashing) {

@@ -26,6 +26,9 @@ export class Game {
     this.score = 0;
     this.elapsedTime = 0;
     this.bestScore = this._loadBestScore();
+    this.shakeTimer = 0;
+    this.damageVignette = 0;
+    this.popups = [];
     this.lastFrameTime = 0;
     this.accumulator = 0;
     this.fps = CONFIG.LOOP.TARGET_FPS;
@@ -138,6 +141,9 @@ export class Game {
     this.entities.reset();
     this.score = 0;
     this.elapsedTime = 0;
+    this.shakeTimer = 0;
+    this.damageVignette = 0;
+    this.popups = [];
     this.state = CONFIG.GAME_STATES.PLAYING;
     this._syncOverlays();
     this._updateHUD();
@@ -202,6 +208,19 @@ export class Game {
     this.elapsedTime += dt;
     this.score += dt * 10;
 
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    }
+    this.damageVignette = Math.max(0, this.damageVignette - dt * 1.4);
+    for (let i = this.popups.length - 1; i >= 0; i -= 1) {
+      const p = this.popups[i];
+      p.y -= 28 * dt;
+      p.timer -= dt;
+      if (p.timer <= 0) {
+        this.popups.splice(i, 1);
+      }
+    }
+
     this.arena.update(dt);
     this.player.update(dt, this.input);
 
@@ -215,12 +234,21 @@ export class Game {
 
     const { orbsCollected, hitHazard } = this.entities.update(dt, this.arena, this.player);
     if (orbsCollected > 0) {
+      const prevHealth = this.player.health;
       this.score += orbsCollected * CONFIG.ENTITIES.ORB_SCORE;
       this.arena.expand(orbsCollected * CONFIG.ARENA.ORB_EXPANSION_BONUS);
       this.player.heal(orbsCollected * CONFIG.PLAYER.ORB_HEAL);
+      const healed = Math.round(this.player.health - prevHealth);
+      this._spawnPopup(
+        this.player.x,
+        this.player.y - 18,
+        healed > 0 ? `+${healed} HP` : `+${orbsCollected * CONFIG.ENTITIES.ORB_SCORE}`,
+        CONFIG.COLORS.ORB
+      );
     }
 
     if (outsideSafeZone) {
+      this.damageVignette = Math.min(0.65, this.damageVignette + dt * 2.4);
       const eliminatedByZone = this.player.takeDamage(CONFIG.PLAYER.OUTSIDE_DAMAGE_PER_SEC * dt);
       if (eliminatedByZone) {
         this._triggerGameOver('OUTSIDE SAFE ZONE — ELIMINATED');
@@ -228,7 +256,15 @@ export class Game {
       }
     }
 
-    if (hitHazard) {
+    if (hitHazard && !this.player.isInvulnerable()) {
+      this.shakeTimer = 0.22;
+      this.damageVignette = 0.55;
+      this._spawnPopup(
+        this.player.x,
+        this.player.y - 20,
+        `-${CONFIG.PLAYER.HAZARD_DAMAGE} HP`,
+        CONFIG.COLORS.HAZARD
+      );
       const eliminatedByHazard = this.player.takeDamage(CONFIG.PLAYER.HAZARD_DAMAGE, true);
       if (eliminatedByHazard) {
         this._triggerGameOver('HAZARD IMPACT — ELIMINATED');
@@ -237,6 +273,17 @@ export class Game {
     }
 
     this._updateHUD();
+  }
+
+  /**
+   * Spawns a short-lived floating feedback label.
+   * @param {number} x
+   * @param {number} y
+   * @param {string} text
+   * @param {string} color
+   */
+  _spawnPopup(x, y, text, color) {
+    this.popups.push({ x, y, text, color, timer: 0.75, maxTime: 0.75 });
   }
 
   /** Renders the full 2D Canvas scene using logical coordinates. */
@@ -248,9 +295,40 @@ export class Game {
     ctx.fillStyle = CONFIG.COLORS.BACKGROUND;
     ctx.fillRect(0, 0, width, height);
 
+    ctx.save();
+    if (this.shakeTimer > 0) {
+      const mag = (this.shakeTimer / 0.22) * 5;
+      ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
+    }
+
     this.arena.render(ctx, width, height, this.player);
     this.entities.render(ctx);
     this.player.render(ctx);
+
+    for (const p of this.popups) {
+      ctx.globalAlpha = Math.max(0, p.timer / p.maxTime);
+      ctx.fillStyle = p.color;
+      ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.text, p.x, p.y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    if (this.damageVignette > 0.01) {
+      const grad = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        height * 0.25,
+        width / 2,
+        height / 2,
+        width * 0.65
+      );
+      grad.addColorStop(0, 'rgba(251, 113, 133, 0)');
+      grad.addColorStop(1, `rgba(251, 113, 133, ${this.damageVignette.toFixed(3)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+    }
   }
 
   /**
