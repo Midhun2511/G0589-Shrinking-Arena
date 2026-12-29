@@ -1,0 +1,57 @@
+/**
+ * Central configuration and constants for G0589 Shrinking Arena.
+ */
+export const CONFIG = {
+  CANVAS_WIDTH: 960,
+  CANVAS_HEIGHT: 640,
+  BEST_SCORE_KEY: 'g0589_shrinking_arena_best',
+
+  GAME_STATES: {
+    MENU: 'MENU',
+    PLAYING: 'PLAYING',
+    PAUSED: 'PAUSED',
+    GAME_OVER: 'GAME_OVER',
+  },
+
+  ARENA: {
+    INITIAL_RADIUS: 285,
+    MIN_RADIUS: 58,
+    BASE_SHRINK_RATE: 7.5, // pixels per second
+    MAX_SHRINK_RATE: 22,
+    SHRINK_ACCEL: 0.25, // pixels/s^2 over time
+    ORB_EXPANSION_BONUS: 12,
+  },
+
+  PLAYER: {
+    RADIUS: 13,
+    SPEED: 250,
+    DASH_SPEED: 620,
+    DASH_DURATION: 0.14,
+    DASH_COOLDOWN: 1.1,
+    TRAIL_LENGTH: 10,
+  },
+
+  ENTITIES: {
+    ORB_RADIUS: 9,
+    ORB_SCORE: 100,
+    ORB_SPAWN_INTERVAL: 2.2,
+    MAX_ORBS: 4,
+    HAZARD_RADIUS: 11,
+    HAZARD_MIN_SPEED: 130,
+    HAZARD_MAX_SPEED: 220,
+    HAZARD_SPAWN_INTERVAL: 2.6,
+    MAX_HAZARDS: 9,
+  },
+
+  COLORS: {
+    BACKGROUND: '#060911',
+    GRID: 'rgba(56, 189, 248, 0.08)',
+    DANGER_FILL: 'rgba(251, 113, 133, 0.12)',
+    ARENA_RING: '#22d3ee',
+    ARENA_RING_WARN: '#fb7185',
+    PLAYER: '#38bdf8',
+    PLAYER_DASH: '#a5f3fc',
+    ORB: '#34d399',
+    HAZARD: '#fb7185',
+  },
+};

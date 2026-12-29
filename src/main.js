@@ -1,0 +1,22 @@
+import { Game } from './game.js';
+
+window.addEventListener('DOMContentLoaded', () => {
+  const canvas = document.getElementById('gameCanvas');
+  const ui = {
+    hudScore: document.getElementById('hudScore'),
+    hudTime: document.getElementById('hudTime'),
+    hudArena: document.getElementById('hudArena'),
+    hudBest: document.getElementById('hudBest'),
+    menuOverlay: document.getElementById('menuOverlay'),
+    pauseOverlay: document.getElementById('pauseOverlay'),
+    gameOverOverlay: document.getElementById('gameOverOverlay'),
+    finalStats: document.getElementById('finalStats'),
+    startBtn: document.getElementById('startBtn'),
+    resumeBtn: document.getElementById('resumeBtn'),
+    restartPauseBtn: document.getElementById('restartPauseBtn'),
+    restartBtn: document.getElementById('restartBtn'),
+  };
+
+  const game = new Game(canvas, ui);
+  game.startLoop();
+});
