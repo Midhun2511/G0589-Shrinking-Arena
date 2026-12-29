@@ -308,6 +308,9 @@ export class Arena {
       },
     ];
 
+    const offsetX = 128;
+    const offsetY = 98;
+
     // Level 3+ & Level 5: rotating obstacle beams anchored on diagonal and inner hubs
     this.rotatingObstacles = [
       {
@@ -359,8 +362,6 @@ export class Arena {
     ];
 
     // Symmetric pillar obstacles (minimal 2 in Level 1, 4 at Tier 2+, +2 inner pillars at Level 5)
-    const offsetX = 128;
-    const offsetY = 98;
     const pillarRadius = 18;
     this.obstacles = [
       { x: cx - offsetX, y: cy - offsetY, radius: pillarRadius, minTier: 1 },

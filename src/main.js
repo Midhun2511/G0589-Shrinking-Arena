@@ -34,6 +34,9 @@ window.addEventListener('DOMContentLoaded', () => {
     victoryRestartBtn: document.getElementById('victoryRestartBtn'),
     endlessBtn: document.getElementById('endlessBtn'),
     restartBtn: document.getElementById('restartBtn'),
+    muteBtn: document.getElementById('muteBtn'),
+    menuPauseBtn: document.getElementById('menuPauseBtn'),
+    menuOverBtn: document.getElementById('menuOverBtn'),
   };
 
   const game = new Game(canvas, ui);

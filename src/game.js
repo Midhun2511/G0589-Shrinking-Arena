@@ -3,6 +3,8 @@ import { InputHandler } from './input.js';
 import { Arena } from './arena.js';
 import { Player } from './player.js';
 import { EntityManager } from './hazards.js';
+import { EffectsManager } from './effects.js';
+import { AudioManager } from './audio.js';
 
 /**
  * Main game controller managing the 2D Canvas loop, state transitions, and HUD.
@@ -21,6 +23,11 @@ export class Game {
     this.arena = new Arena(CONFIG.CANVAS_WIDTH / 2, CONFIG.CANVAS_HEIGHT / 2);
     this.player = new Player(CONFIG.CANVAS_WIDTH / 2, CONFIG.CANVAS_HEIGHT / 2);
     this.entities = new EntityManager();
+    this.effects = new EffectsManager();
+    this.audio = new AudioManager();
+    this.moveSoundTimer = 0;
+    this.shrinkSoundTimer = 0;
+    this.lastWarningSecond = 0;
 
     this.state = CONFIG.GAME_STATES.MENU;
     this.score = 0;
@@ -54,6 +61,9 @@ export class Game {
       this.accumulator = 0;
     };
 
+    this._onGesture = () => this.audio.unlock();
+    window.addEventListener('pointerdown', this._onGesture);
+    window.addEventListener('keydown', this._onGesture);
     window.addEventListener('resize', this._onResize);
     document.addEventListener('visibilitychange', this._onVisibilityChange);
 
@@ -116,6 +126,10 @@ export class Game {
         }
       } else if (this.state === CONFIG.GAME_STATES.MENU) {
         this.player.updateIdle(frameTime);
+      } else if (this.state !== CONFIG.GAME_STATES.PAUSED) {
+        // Let bursts and shake finish on the level, victory and defeat screens
+        this.effects.update(frameTime);
+        this.shakeTimer = Math.max(0, this.shakeTimer - frameTime);
       }
 
       this._render();
@@ -139,6 +153,8 @@ export class Game {
   destroy() {
     this.stopLoop();
     this.input.destroy();
+    window.removeEventListener('pointerdown', this._onGesture);
+    window.removeEventListener('keydown', this._onGesture);
     window.removeEventListener('resize', this._onResize);
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
   }
@@ -149,12 +165,14 @@ export class Game {
     this.arena.reset();
     this.player.reset();
     this.entities.reset();
+    this.effects.reset();
+    this.lastWarningSecond = 0;
     this.score = 0;
     this.difficultyTier = level;
     this.elapsedTime = (level - 1) * CONFIG.DIFFICULTY.TIER_DURATION;
     this.dodgesCount = 0;
     this.lastDistanceScored = 0;
-    this.level2Countdown = level === 2 ? 25.0 : 0;
+    this.level2Countdown = level === 2 ? CONFIG.DIFFICULTY.TIER_DURATION : 0;
     this.level2Cleared = level > 2;
     this.pendingNextTier = level + 1;
     this.endlessMode = false;
@@ -180,6 +198,8 @@ export class Game {
 
   /** Handles keyboard shortcuts for pause and menu start/restart. */
   _handleGlobalInput() {
+    if (this.input.consumeAnyPress(['KeyM'])) this.toggleMute();
+
     if (this.input.consumeAnyPress(['KeyP', 'Escape'])) {
       if (
         this.state === CONFIG.GAME_STATES.PLAYING ||
@@ -206,6 +226,30 @@ export class Game {
     ) {
       this.proceedToNextLevel();
     }
+  }
+
+  /** Toggles all sound and updates the button label. */
+  toggleMute() {
+    const muted = this.audio.toggleMute();
+    this.ui.muteBtn.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
+  }
+
+  /** Leaves the current run and returns to the start menu. */
+  quitToMenu() {
+    this.player.reset();
+    this.arena.reset();
+    this.entities.reset();
+    this.effects.reset();
+    this.popups = [];
+    this.damageVignette = 0;
+    this.score = 0;
+    this.elapsedTime = 0;
+    this.difficultyTier = 1;
+    this.level2Countdown = 0;
+    this.showInstructions = false;
+    this.state = CONFIG.GAME_STATES.MENU;
+    this._syncOverlays();
+    this._updateHUD();
   }
 
   /**
@@ -272,18 +316,6 @@ export class Game {
 
     if (this.level2Countdown > 0 && !this.level2Cleared) {
       this.level2Countdown = Math.max(0, this.level2Countdown - dt);
-      if (this.level2Countdown <= 0) {
-        this.level2Cleared = true;
-        this.score += 500;
-        this.player.heal(25);
-        this.arena.expand(28);
-        this._spawnPopup(
-          CONFIG.CANVAS_WIDTH / 2,
-          84,
-          'LEVEL 2 SURVIVED! +500 BONUS',
-          CONFIG.COLORS.ORB
-        );
-      }
     }
 
     if (this.shakeTimer > 0) {
@@ -300,7 +332,13 @@ export class Game {
     }
 
     this.arena.update(dt);
+    const wasDashing = this.player.dashTimer > 0;
     this.player.update(dt, this.input);
+    if (!wasDashing && this.player.dashTimer > 0) {
+      this.audio.dash();
+      this.effects.emitRing(this.player.x, this.player.y, CONFIG.COLORS.PLAYER_DASH, 32);
+    }
+    this._updateAmbience(dt);
     this.arena.applyPlatformCarry(this.player, dt);
 
     const deltaDist = Math.max(0, this.player.distanceTraveled - this.lastDistanceScored);
@@ -328,6 +366,8 @@ export class Game {
       this._spawnPopup(this.player.x, this.player.y - 26, `+${dodgePts} DODGE!`, '#67e8f9');
     }
     if (orbsCollected > 0) {
+      this.audio.orb();
+      this.effects.emitBurst(this.player.x, this.player.y, CONFIG.COLORS.ORB);
       const prevHealth = this.player.health;
       this.score += orbsCollected * CONFIG.ENTITIES.ORB_SCORE;
       this.arena.expand(orbsCollected * CONFIG.ARENA.ORB_EXPANSION_BONUS);
@@ -343,6 +383,8 @@ export class Game {
 
     for (const type of collectedPowerups) {
       this._applyPowerup(type);
+      this.audio.powerup();
+      this.effects.emitRing(this.player.x, this.player.y, '#a78bfa', 56);
     }
 
     if (outsideSafeZone && this.player.shieldTimer <= 0) {
@@ -365,6 +407,8 @@ export class Game {
 
     if (hitHazard && !this.player.isInvulnerable()) {
       this.shakeTimer = 0.22;
+      this.audio.hit();
+      this.effects.emitBurst(this.player.x, this.player.y, CONFIG.COLORS.HAZARD, 18, 190);
       this.damageVignette = 0.55;
       this._spawnPopup(
         this.player.x,
@@ -380,6 +424,39 @@ export class Game {
     }
 
     this._updateHUD();
+  }
+
+  /**
+   * Music, movement, shrink and countdown sounds plus perimeter sparks.
+   * @param {number} dt
+   */
+  _updateAmbience(dt) {
+    this.effects.update(dt);
+    this.audio.updateMusic(dt, this.difficultyTier);
+
+    this.moveSoundTimer -= dt;
+    if (this.player.isMoving && this.moveSoundTimer <= 0) {
+      this.audio.move();
+      this.moveSoundTimer = 0.24;
+    }
+
+    const shrinking = this.arena.radius > this.arena.minRadius && this.arena.stabilizeTimer <= 0;
+    this.shrinkSoundTimer -= dt;
+    if (shrinking && this.shrinkSoundTimer <= 0) {
+      this.audio.shrink();
+      this.shrinkSoundTimer = this.arena.inShrinkSurge ? 0.6 : 1.6;
+    }
+    if (shrinking && Math.random() < dt * 14) {
+      const { centerX, centerY, radius } = this.arena;
+      this.effects.emitContractionSpark(centerX, centerY, radius, CONFIG.COLORS.ARENA_RING);
+    }
+
+    const left = this.difficultyTier * CONFIG.DIFFICULTY.TIER_DURATION - this.elapsedTime;
+    const second = Math.ceil(left);
+    if (this.difficultyTier <= 5 && second >= 1 && second <= 3 && second !== this.lastWarningSecond) {
+      this.audio.warning();
+    }
+    this.lastWarningSecond = second;
   }
 
   /**
@@ -436,6 +513,7 @@ export class Game {
     this.arena.render(ctx, width, height, this.player);
     this.entities.render(ctx);
     this.player.render(ctx);
+    this.effects.render(ctx);
 
     for (const p of this.popups) {
       ctx.globalAlpha = Math.max(0, p.timer / p.maxTime);
@@ -546,11 +624,14 @@ export class Game {
   proceedToNextLevel() {
     if (this.state !== CONFIG.GAME_STATES.LEVEL_COMPLETE) return;
     this.difficultyTier = this.pendingNextTier;
+    // Each level opens with a full-size arena, matching direct level select
+    this.arena.reset();
     this.arena.setDifficulty(this.difficultyTier);
-    this.arena.expand(24);
+    this.entities.reset();
+    this.effects.reset();
     this.player.heal(20);
     if (this.difficultyTier === 2 && !this.level2Cleared) {
-      this.level2Countdown = 25.0;
+      this.level2Countdown = CONFIG.DIFFICULTY.TIER_DURATION;
     }
 
     const levelMessages = {
@@ -576,8 +657,9 @@ export class Game {
     if (this.state !== CONFIG.GAME_STATES.VICTORY) return;
     this.endlessMode = true;
     this.difficultyTier = 6;
+    this.arena.reset();
     this.arena.setDifficulty(6);
-    this.arena.expand(45);
+    this.entities.reset();
     this.player.heal(35);
     this.state = CONFIG.GAME_STATES.PLAYING;
     this._spawnPopup(
@@ -623,6 +705,12 @@ export class Game {
   _triggerLevelComplete(completedTier, nextTier) {
     const levelBonus = completedTier * CONFIG.SCORING.LEVEL_COMPLETE_BASE;
     this.score += levelBonus;
+    if (completedTier === 2) {
+      this.level2Cleared = true;
+      this.level2Countdown = 0;
+      this.score += 500;
+    }
+    this.audio.levelComplete();
     this.pendingNextTier = nextTier;
     this.state = CONFIG.GAME_STATES.LEVEL_COMPLETE;
 
@@ -640,6 +728,8 @@ export class Game {
   /** Transitions to VICTORY after surviving Level 5. */
   _triggerVictory() {
     this.score += 1500;
+    this.audio.victory();
+    this.effects.emitRing(this.player.x, this.player.y, CONFIG.COLORS.ORB, 160);
     this.state = CONFIG.GAME_STATES.VICTORY;
     const finalScore = this._finalizeScore();
     if (this.ui.victoryStats) {
@@ -655,6 +745,9 @@ export class Game {
    */
   _triggerGameOver(reason = 'ARENA BREACH') {
     this.state = CONFIG.GAME_STATES.GAME_OVER;
+    this.audio.defeat();
+    this.shakeTimer = 0.22;
+    this.effects.emitBurst(this.player.x, this.player.y, CONFIG.COLORS.HAZARD, 40, 260);
     const finalScore = this._finalizeScore();
     if (this.ui.gameOverReason) {
       this.ui.gameOverReason.textContent = reason;
@@ -683,10 +776,15 @@ export class Game {
         );
       });
     });
+    this.ui.muteBtn.addEventListener('click', () => this.toggleMute());
+    this.ui.menuPauseBtn.addEventListener('click', () => this.quitToMenu());
+    this.ui.menuOverBtn.addEventListener('click', () => this.quitToMenu());
+    // Drop focus so Enter/Space do not re-trigger the last clicked button
+    document.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => b.blur()));
     this.ui.resumeBtn.addEventListener('click', () => this.togglePause());
-    this.ui.restartPauseBtn.addEventListener('click', () => this.startNewGame(1));
+    this.ui.restartPauseBtn.addEventListener('click', () => this.startNewGame(this.difficultyTier));
     this.ui.nextLevelBtn.addEventListener('click', () => this.proceedToNextLevel());
-    this.ui.restartLevelBtn.addEventListener('click', () => this.startNewGame(1));
+    this.ui.restartLevelBtn.addEventListener('click', () => this.startNewGame(this.difficultyTier));
     this.ui.victoryRestartBtn.addEventListener('click', () => this.startNewGame(1));
     this.ui.endlessBtn.addEventListener('click', () => this.enterEndlessMode());
     this.ui.restartBtn.addEventListener('click', () => this.startNewGame(this.selectedStartLevel));

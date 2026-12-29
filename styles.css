@@ -306,3 +306,41 @@ kbd {
   color: var(--text-main);
   border: 1px solid var(--border-subtle);
 }
+
+.mute-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  padding: 5px 10px;
+  font: 700 0.68rem "Segoe UI", system-ui, sans-serif;
+  color: var(--text-muted);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* Keep menus reachable on short screens */
+.overlay {
+  overflow: auto;
+  place-items: safe center;
+}
+
+@media (max-height: 700px) {
+  .panel {
+    padding: 14px 20px;
+  }
+
+  .panel .subtitle {
+    margin-bottom: 10px;
+  }
+
+  .panel--menu h1 {
+    margin-bottom: 4px;
+  }
+
+  .controls-card {
+    display: none;
+  }
+}
