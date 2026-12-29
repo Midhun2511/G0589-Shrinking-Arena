@@ -39,9 +39,9 @@ body {
 .hud {
   width: min(960px, 100%);
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 10px;
-  padding: 10px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+  padding: 8px 14px;
   background: rgba(13, 20, 36, 0.72);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
@@ -70,6 +70,18 @@ body {
 
 .hud-value--danger {
   color: var(--danger);
+}
+
+.hud-value--warn {
+  color: #fbbf24;
+}
+
+.hud-value--safe {
+  color: #34d399;
+}
+
+.hud-value--stable {
+  color: #a78bfa;
 }
 
 .canvas-stage {

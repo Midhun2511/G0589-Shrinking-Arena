@@ -12,24 +12,32 @@
   <main class="game-shell" aria-label="G0589 Shrinking Arena">
     <header class="hud" aria-live="polite">
       <div class="hud-item">
+        <span class="hud-label">LEVEL</span>
+        <span id="hudTier" class="hud-value">1</span>
+      </div>
+      <div class="hud-item">
         <span class="hud-label">SCORE</span>
         <span id="hudScore" class="hud-value">0</span>
-      </div>
-      <div class="hud-item">
-        <span class="hud-label">TIME</span>
-        <span id="hudTime" class="hud-value">0.0s</span>
-      </div>
-      <div class="hud-item">
-        <span class="hud-label">ARENA</span>
-        <span id="hudArena" class="hud-value">100%</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">HP</span>
         <span id="hudHealth" class="hud-value">100%</span>
       </div>
       <div class="hud-item">
-        <span class="hud-label">TIER</span>
-        <span id="hudTier" class="hud-value">1</span>
+        <span class="hud-label">TIMER</span>
+        <span id="hudCountdown" class="hud-value">15.0s</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">ARENA</span>
+        <span id="hudArena" class="hud-value">100%</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">TIME</span>
+        <span id="hudTime" class="hud-value">0.0s</span>
+      </div>
+      <div class="hud-item">
+        <span class="hud-label">SAFE ZONE</span>
+        <span id="hudZone" class="hud-value hud-value--safe">SAFE</span>
       </div>
       <div class="hud-item">
         <span class="hud-label">BEST</span>

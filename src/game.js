@@ -576,6 +576,47 @@ export class Game {
     if (this.ui.hudTier) {
       this.ui.hudTier.textContent = String(this.difficultyTier);
     }
+    if (this.ui.hudCountdown) {
+      if (this.level2Countdown > 0 && !this.level2Cleared) {
+        this.ui.hudCountdown.textContent = `${this.level2Countdown.toFixed(1)}s`;
+      } else if (this.difficultyTier >= CONFIG.DIFFICULTY.MAX_TIER) {
+        this.ui.hudCountdown.textContent = 'MAX';
+      } else {
+        const nextTierTime = this.difficultyTier * CONFIG.DIFFICULTY.TIER_DURATION;
+        const remaining = Math.max(0, nextTierTime - this.elapsedTime);
+        this.ui.hudCountdown.textContent = `${remaining.toFixed(1)}s`;
+      }
+    }
+    if (this.ui.hudZone) {
+      const clearance = this.arena.getDistanceToBoundary(
+        this.player.x,
+        this.player.y,
+        this.player.radius
+      );
+      const inDanger = this.player.outsideZone || this.arena.isInDangerZone(this.player);
+      const isStabilized = this.arena.stabilizeTimer > 0;
+
+      this.ui.hudZone.classList.remove(
+        'hud-value--safe',
+        'hud-value--warn',
+        'hud-value--danger',
+        'hud-value--stable'
+      );
+
+      if (inDanger) {
+        this.ui.hudZone.textContent = 'DANGER';
+        this.ui.hudZone.classList.add('hud-value--danger');
+      } else if (isStabilized) {
+        this.ui.hudZone.textContent = 'STABLE';
+        this.ui.hudZone.classList.add('hud-value--stable');
+      } else if (clearance <= 40) {
+        this.ui.hudZone.textContent = 'EDGE!';
+        this.ui.hudZone.classList.add('hud-value--warn');
+      } else {
+        this.ui.hudZone.textContent = 'SAFE';
+        this.ui.hudZone.classList.add('hud-value--safe');
+      }
+    }
   }
 
   /** @returns {number} */

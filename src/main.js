@@ -8,6 +8,8 @@ window.addEventListener('DOMContentLoaded', () => {
     hudArena: document.getElementById('hudArena'),
     hudHealth: document.getElementById('hudHealth'),
     hudTier: document.getElementById('hudTier'),
+    hudCountdown: document.getElementById('hudCountdown'),
+    hudZone: document.getElementById('hudZone'),
     hudBest: document.getElementById('hudBest'),
     hudFps: document.getElementById('hudFps'),
     menuOverlay: document.getElementById('menuOverlay'),
