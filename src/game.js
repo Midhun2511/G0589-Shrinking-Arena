@@ -25,6 +25,7 @@ export class Game {
     this.state = CONFIG.GAME_STATES.MENU;
     this.score = 0;
     this.elapsedTime = 0;
+    this.difficultyTier = 1;
     this.bestScore = this._loadBestScore();
     this.shakeTimer = 0;
     this.damageVignette = 0;
@@ -141,6 +142,7 @@ export class Game {
     this.entities.reset();
     this.score = 0;
     this.elapsedTime = 0;
+    this.difficultyTier = 1;
     this.shakeTimer = 0;
     this.damageVignette = 0;
     this.popups = [];
@@ -208,6 +210,21 @@ export class Game {
     this.elapsedTime += dt;
     this.score += dt * 10;
 
+    const nextTier = Math.min(
+      CONFIG.DIFFICULTY.MAX_TIER,
+      1 + Math.floor(this.elapsedTime / CONFIG.DIFFICULTY.TIER_DURATION)
+    );
+    if (nextTier > this.difficultyTier) {
+      this.difficultyTier = nextTier;
+      this.arena.setDifficulty(this.difficultyTier);
+      this._spawnPopup(
+        CONFIG.CANVAS_WIDTH / 2,
+        64,
+        `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
+        CONFIG.COLORS.ARENA_RING_WARN
+      );
+    }
+
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     }
@@ -232,7 +249,12 @@ export class Game {
       boundaryState.outside || !this.arena.isInside(this.player.x, this.player.y, this.player.radius);
     this.player.outsideZone = outsideSafeZone;
 
-    const { orbsCollected, hitHazard } = this.entities.update(dt, this.arena, this.player);
+    const { orbsCollected, hitHazard } = this.entities.update(
+      dt,
+      this.arena,
+      this.player,
+      this.difficultyTier
+    );
     if (orbsCollected > 0) {
       const prevHealth = this.player.health;
       this.score += orbsCollected * CONFIG.ENTITIES.ORB_SCORE;
@@ -376,6 +398,9 @@ export class Game {
       const hpPct = this.player.getHealthPercent();
       this.ui.hudHealth.textContent = `${hpPct}%`;
       this.ui.hudHealth.classList.toggle('hud-value--danger', hpPct <= 35);
+    }
+    if (this.ui.hudTier) {
+      this.ui.hudTier.textContent = String(this.difficultyTier);
     }
   }
 

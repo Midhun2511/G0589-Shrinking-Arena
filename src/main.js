@@ -7,6 +7,7 @@ window.addEventListener('DOMContentLoaded', () => {
     hudTime: document.getElementById('hudTime'),
     hudArena: document.getElementById('hudArena'),
     hudHealth: document.getElementById('hudHealth'),
+    hudTier: document.getElementById('hudTier'),
     hudBest: document.getElementById('hudBest'),
     hudFps: document.getElementById('hudFps'),
     menuOverlay: document.getElementById('menuOverlay'),

@@ -23,10 +23,18 @@ export const CONFIG = {
   ARENA: {
     INITIAL_RADIUS: 285,
     MIN_RADIUS: 58,
+    MIN_RADIUS_FLOOR: 32,
+    MIN_RADIUS_STEP: 5,
     BASE_SHRINK_RATE: 7.5, // pixels per second
-    MAX_SHRINK_RATE: 22,
+    MAX_SHRINK_RATE: 28,
     SHRINK_ACCEL: 0.25, // pixels/s^2 over time
+    TIER_SHRINK_BOOST: 2.0,
     ORB_EXPANSION_BONUS: 12,
+  },
+
+  DIFFICULTY: {
+    TIER_DURATION: 15, // seconds per difficulty tier
+    MAX_TIER: 8,
   },
 
   PLAYER: {
@@ -58,6 +66,10 @@ export const CONFIG = {
     HAZARD_MAX_SPEED: 220,
     HAZARD_SPAWN_INTERVAL: 2.6,
     MAX_HAZARDS: 9,
+    PULSE_ZONE_RADIUS: 42,
+    PULSE_CHARGE_TIME: 1.25,
+    PULSE_ACTIVE_TIME: 0.25,
+    PULSE_SPAWN_INTERVAL: 4.5,
   },
 
   COLORS: {

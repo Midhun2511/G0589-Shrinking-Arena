@@ -25,28 +25,49 @@ export class EntityManager {
   reset() {
     this.orbs = [];
     this.hazards = [];
+    this.pulseZones = [];
     this.orbSpawnTimer = 0.6;
     this.hazardSpawnTimer = 1.4;
+    this.pulseSpawnTimer = 2.0;
   }
 
   /**
-   * Spawns and updates orbs and hazards, returning gameplay events for this frame.
+   * Spawns and updates orbs, hazards, and difficulty-scaled challenges.
    * @param {number} dt Delta time in seconds.
    * @param {import('./arena.js').Arena} arena
    * @param {import('./player.js').Player} player
+   * @param {number} [difficultyTier]
    * @returns {{ orbsCollected: number, hitHazard: boolean }}
    */
-  update(dt, arena, player) {
+  update(dt, arena, player, difficultyTier = 1) {
     this.orbSpawnTimer -= dt;
     if (this.orbSpawnTimer <= 0 && this.orbs.length < CONFIG.ENTITIES.MAX_ORBS) {
       this._spawnOrb(arena);
       this.orbSpawnTimer = CONFIG.ENTITIES.ORB_SPAWN_INTERVAL;
     }
 
+    const spawnInterval = Math.max(
+      0.85,
+      CONFIG.ENTITIES.HAZARD_SPAWN_INTERVAL - (difficultyTier - 1) * 0.28
+    );
+    const maxHazards = Math.min(16, CONFIG.ENTITIES.MAX_HAZARDS + (difficultyTier - 1) * 2);
+
     this.hazardSpawnTimer -= dt;
-    if (this.hazardSpawnTimer <= 0 && this.hazards.length < CONFIG.ENTITIES.MAX_HAZARDS) {
-      this._spawnHazard(arena, player);
-      this.hazardSpawnTimer = CONFIG.ENTITIES.HAZARD_SPAWN_INTERVAL;
+    if (this.hazardSpawnTimer <= 0 && this.hazards.length < maxHazards) {
+      this._spawnHazard(arena, player, difficultyTier);
+      if (difficultyTier >= 2 && Math.random() < 0.35 && this.hazards.length < maxHazards) {
+        this._spawnHazard(arena, player, difficultyTier, true);
+      }
+      this.hazardSpawnTimer = spawnInterval;
+    }
+
+    // Tier 3+ challenge: telegraphed interior pulse zones
+    if (difficultyTier >= 3) {
+      this.pulseSpawnTimer -= dt;
+      if (this.pulseSpawnTimer <= 0 && this.pulseZones.length < 2) {
+        this._spawnPulseZone(arena);
+        this.pulseSpawnTimer = Math.max(2.2, CONFIG.ENTITIES.PULSE_SPAWN_INTERVAL - (difficultyTier - 3) * 0.45);
+      }
     }
 
     let orbsCollected = 0;
@@ -86,15 +107,57 @@ export class EntityManager {
       }
     }
 
+    for (let i = this.pulseZones.length - 1; i >= 0; i -= 1) {
+      const zone = this.pulseZones[i];
+      zone.timer -= dt;
+      if (zone.phase === 'charge' && zone.timer <= 0) {
+        zone.phase = 'active';
+        zone.timer = CONFIG.ENTITIES.PULSE_ACTIVE_TIME;
+      } else if (zone.phase === 'active') {
+        if (circlesCollide(player, zone)) {
+          hitHazard = true;
+        }
+        if (zone.timer <= 0) {
+          this.pulseZones.splice(i, 1);
+        }
+      }
+    }
+
     return { orbsCollected, hitHazard };
   }
 
   /**
-   * Renders all active energy orbs and hazards.
+   * Renders all active pulse zones, energy orbs, and hazards.
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
     ctx.save();
+
+    for (const zone of this.pulseZones) {
+      if (zone.phase === 'charge') {
+        const progress = 1 - zone.timer / CONFIG.ENTITIES.PULSE_CHARGE_TIME;
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+        ctx.beginPath();
+        ctx.arc(zone.x, zone.y, zone.radius * progress, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(251, 113, 133, 0.45)';
+        ctx.strokeStyle = CONFIG.COLORS.HAZARD;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
 
     for (const orb of this.orbs) {
       const scale = 1 + Math.sin(orb.pulse) * 0.14;
@@ -107,8 +170,9 @@ export class EntityManager {
     }
 
     for (const hazard of this.hazards) {
-      ctx.fillStyle = CONFIG.COLORS.HAZARD;
-      ctx.shadowColor = CONFIG.COLORS.HAZARD;
+      const color = hazard.isFast ? '#f59e0b' : CONFIG.COLORS.HAZARD;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
       ctx.shadowBlur = 12;
       ctx.beginPath();
       ctx.arc(hazard.x, hazard.y, hazard.radius, 0, Math.PI * 2);
@@ -145,8 +209,10 @@ export class EntityManager {
    * Spawns a moving hazard from outside the arena aimed near the player.
    * @param {import('./arena.js').Arena} arena
    * @param {import('./player.js').Player} player
+   * @param {number} [difficultyTier]
+   * @param {boolean} [isFast]
    */
-  _spawnHazard(arena, player) {
+  _spawnHazard(arena, player, difficultyTier = 1, isFast = false) {
     const angle = Math.random() * Math.PI * 2;
     const spawnDist = arena.initialRadius + 55;
     const x = arena.centerX + Math.cos(angle) * spawnDist;
@@ -154,16 +220,36 @@ export class EntityManager {
 
     const aimSpread = (Math.random() - 0.5) * 0.45;
     const targetAngle = Math.atan2(player.y - y, player.x - x) + aimSpread;
+    const speedScale = (1 + (difficultyTier - 1) * 0.12) * (isFast ? 1.35 : 1);
     const speed =
-      CONFIG.ENTITIES.HAZARD_MIN_SPEED +
-      Math.random() * (CONFIG.ENTITIES.HAZARD_MAX_SPEED - CONFIG.ENTITIES.HAZARD_MIN_SPEED);
+      (CONFIG.ENTITIES.HAZARD_MIN_SPEED +
+        Math.random() * (CONFIG.ENTITIES.HAZARD_MAX_SPEED - CONFIG.ENTITIES.HAZARD_MIN_SPEED)) *
+      speedScale;
 
     this.hazards.push({
       x,
       y,
       vx: Math.cos(targetAngle) * speed,
       vy: Math.sin(targetAngle) * speed,
-      radius: CONFIG.ENTITIES.HAZARD_RADIUS,
+      radius: isFast ? 8 : CONFIG.ENTITIES.HAZARD_RADIUS,
+      isFast,
+    });
+  }
+
+  /**
+   * Spawns a telegraphed pulse zone inside the current safe arena.
+   * @param {import('./arena.js').Arena} arena
+   */
+  _spawnPulseZone(arena) {
+    const maxOffset = Math.max(10, arena.radius - CONFIG.ENTITIES.PULSE_ZONE_RADIUS * 0.7);
+    const angle = Math.random() * Math.PI * 2;
+    const dist = Math.sqrt(Math.random()) * maxOffset;
+    this.pulseZones.push({
+      x: arena.centerX + Math.cos(angle) * dist,
+      y: arena.centerY + Math.sin(angle) * dist,
+      radius: CONFIG.ENTITIES.PULSE_ZONE_RADIUS,
+      phase: 'charge',
+      timer: CONFIG.ENTITIES.PULSE_CHARGE_TIME,
     });
   }
 }

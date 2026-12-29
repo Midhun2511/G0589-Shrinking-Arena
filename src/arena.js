@@ -203,6 +203,24 @@ export class Arena {
   }
 
   /**
+   * Scales arena contraction speed and reduces minimum safe-zone size by difficulty tier.
+   * @param {number} tier
+   */
+  setDifficulty(tier) {
+    const level = Math.max(1, tier);
+    this.minRadius = Math.max(
+      CONFIG.ARENA.MIN_RADIUS_FLOOR,
+      CONFIG.ARENA.MIN_RADIUS - (level - 1) * CONFIG.ARENA.MIN_RADIUS_STEP
+    );
+    const tierFloorRate =
+      CONFIG.ARENA.BASE_SHRINK_RATE + (level - 1) * CONFIG.ARENA.TIER_SHRINK_BOOST;
+    this.shrinkRate = Math.min(
+      CONFIG.ARENA.MAX_SHRINK_RATE,
+      Math.max(this.shrinkRate, tierFloorRate)
+    );
+  }
+
+  /**
    * Updates arena contraction and solid kinetic object physics.
    * @param {number} dt Delta time in seconds.
    */
