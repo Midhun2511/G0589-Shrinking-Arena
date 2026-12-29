@@ -414,6 +414,7 @@ export class Arena {
     this.stageTime = 0;
     this.shrinkStageTimer = 0;
     this.inShrinkSurge = false;
+    this.stabilizeTimer = 0;
 
     for (const wall of this.walls) {
       wall.x = wall.baseX;
@@ -530,9 +531,14 @@ export class Arena {
       this.difficultyTier >= 4 && this.inShrinkSurge
         ? Math.min(CONFIG.ARENA.MAX_SHRINK_RATE, this.shrinkRate * surgeMultiplier)
         : this.shrinkRate;
-    this.radius = Math.max(this.minRadius, this.radius - effectiveShrinkRate * dt);
+
+    if (this.stabilizeTimer > 0) {
+      this.stabilizeTimer = Math.max(0, this.stabilizeTimer - dt);
+    } else {
+      this.radius = Math.max(this.minRadius, this.radius - effectiveShrinkRate * dt);
+    }
     this.pulsePhase += dt * 4;
-    if (this.radius > this.minRadius) {
+    if (this.radius > this.minRadius && this.stabilizeTimer <= 0) {
       this.contractionPhase = (this.contractionPhase + dt * (effectiveShrinkRate * 0.12)) % 1;
     }
 
@@ -567,6 +573,16 @@ export class Arena {
    */
   expand(amount) {
     this.radius = Math.min(this.initialRadius, this.radius + amount);
+  }
+
+  /**
+   * Temporarily pauses arena contraction and expands the safe zone.
+   * @param {number} duration
+   * @param {number} expandAmount
+   */
+  stabilize(duration, expandAmount) {
+    this.stabilizeTimer = Math.max(this.stabilizeTimer, duration);
+    this.expand(expandAmount);
   }
 
   /**

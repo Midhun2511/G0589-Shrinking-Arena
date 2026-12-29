@@ -26,24 +26,32 @@ export class EntityManager {
     this.orbs = [];
     this.hazards = [];
     this.pulseZones = [];
+    this.powerups = [];
     this.orbSpawnTimer = 0.6;
     this.hazardSpawnTimer = 1.4;
     this.pulseSpawnTimer = 2.0;
+    this.powerupSpawnTimer = 4.0;
   }
 
   /**
-   * Spawns and updates orbs, hazards, and difficulty-scaled challenges.
+   * Spawns and updates orbs, power-ups, hazards, and difficulty-scaled challenges.
    * @param {number} dt Delta time in seconds.
    * @param {import('./arena.js').Arena} arena
    * @param {import('./player.js').Player} player
    * @param {number} [difficultyTier]
-   * @returns {{ orbsCollected: number, hitHazard: boolean }}
+   * @returns {{ orbsCollected: number, hitHazard: boolean, collectedPowerups: string[] }}
    */
   update(dt, arena, player, difficultyTier = 1) {
     this.orbSpawnTimer -= dt;
     if (this.orbSpawnTimer <= 0 && this.orbs.length < CONFIG.ENTITIES.MAX_ORBS) {
       this._spawnOrb(arena);
       this.orbSpawnTimer = CONFIG.ENTITIES.ORB_SPAWN_INTERVAL;
+    }
+
+    this.powerupSpawnTimer -= dt;
+    if (this.powerupSpawnTimer <= 0 && this.powerups.length < CONFIG.ENTITIES.MAX_POWERUPS) {
+      this._spawnPowerup(arena);
+      this.powerupSpawnTimer = CONFIG.ENTITIES.POWERUP_SPAWN_INTERVAL;
     }
 
     const spawnInterval =
@@ -84,6 +92,20 @@ export class EntityManager {
       if (circlesCollide(player, orb)) {
         this.orbs.splice(i, 1);
         orbsCollected += 1;
+      }
+    }
+
+    const collectedPowerups = [];
+    for (let i = this.powerups.length - 1; i >= 0; i -= 1) {
+      const pu = this.powerups[i];
+      pu.pulse += dt * 4.5;
+      if (!arena.isInside(pu.x, pu.y, pu.radius)) {
+        this.powerups.splice(i, 1);
+        continue;
+      }
+      if (circlesCollide(player, pu)) {
+        this.powerups.splice(i, 1);
+        collectedPowerups.push(pu.type);
       }
     }
 
@@ -138,7 +160,7 @@ export class EntityManager {
       }
     }
 
-    return { orbsCollected, hitHazard };
+    return { orbsCollected, hitHazard, collectedPowerups };
   }
 
   /**
@@ -184,6 +206,40 @@ export class EntityManager {
       ctx.fill();
     }
 
+    for (const pu of this.powerups) {
+      const scale = 1 + Math.sin(pu.pulse) * 0.1;
+      const colorMap = {
+        shield: '#38bdf8',
+        medkit: '#34d399',
+        speed: '#fbbf24',
+        stabilizer: '#a78bfa',
+      };
+      const labelMap = {
+        shield: 'S',
+        medkit: '+',
+        speed: '»',
+        stabilizer: '◈',
+      };
+      const color = colorMap[pu.type] || '#38bdf8';
+
+      ctx.fillStyle = 'rgba(13, 20, 36, 0.9)';
+      ctx.strokeStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pu.x, pu.y, pu.radius * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = color;
+      ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelMap[pu.type] || '?', pu.x, pu.y + 0.5);
+    }
+
     for (const hazard of this.hazards) {
       const color = hazard.isSeeker
         ? '#c084fc'
@@ -217,6 +273,32 @@ export class EntityManager {
           x,
           y,
           radius: CONFIG.ENTITIES.ORB_RADIUS,
+          pulse: Math.random() * Math.PI * 2,
+        });
+        return;
+      }
+    }
+  }
+
+  /**
+   * Spawns a survival power-up (shield, medkit, speed, or stabilizer) safely inside the arena.
+   * @param {import('./arena.js').Arena} arena
+   */
+  _spawnPowerup(arena) {
+    const types = ['shield', 'medkit', 'speed', 'stabilizer'];
+    const type = types[Math.floor(Math.random() * types.length)];
+    const safeRadius = Math.max(12, arena.radius - CONFIG.ENTITIES.POWERUP_RADIUS * 2.5);
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.sqrt(Math.random()) * safeRadius;
+      const x = arena.centerX + Math.cos(angle) * dist;
+      const y = arena.centerY + Math.sin(angle) * dist;
+      if (!arena.isBlocked(x, y, CONFIG.ENTITIES.POWERUP_RADIUS + 4)) {
+        this.powerups.push({
+          x,
+          y,
+          radius: CONFIG.ENTITIES.POWERUP_RADIUS,
+          type,
           pulse: Math.random() * Math.PI * 2,
         });
         return;

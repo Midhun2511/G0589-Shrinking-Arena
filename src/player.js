@@ -109,8 +109,26 @@ export class Player {
     this.health = this.maxHealth;
     this.damageFlashTimer = 0;
     this.hazardInvulnTimer = 0;
+    this.shieldTimer = 0;
+    this.speedBoostTimer = 0;
     this.outsideZone = false;
     this.trail = [];
+  }
+
+  /**
+   * Activates temporary protective shield.
+   * @param {number} duration
+   */
+  activateShield(duration) {
+    this.shieldTimer = Math.max(this.shieldTimer, duration);
+  }
+
+  /**
+   * Activates temporary speed boost.
+   * @param {number} duration
+   */
+  activateSpeedBoost(duration) {
+    this.speedBoostTimer = Math.max(this.speedBoostTimer, duration);
   }
 
   /**
@@ -146,7 +164,7 @@ export class Player {
 
   /** @returns {boolean} */
   isInvulnerable() {
-    return this.hazardInvulnTimer > 0 || this.dashTimer > 0;
+    return this.hazardInvulnTimer > 0 || this.dashTimer > 0 || this.shieldTimer > 0;
   }
 
   /**
@@ -171,9 +189,16 @@ export class Player {
     if (this.hazardInvulnTimer > 0) {
       this.hazardInvulnTimer = Math.max(0, this.hazardInvulnTimer - dt);
     }
+    if (this.shieldTimer > 0) {
+      this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+    }
+    if (this.speedBoostTimer > 0) {
+      this.speedBoostTimer = Math.max(0, this.speedBoostTimer - dt);
+    }
 
     if (this.dashCooldownTimer > 0) {
-      this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt);
+      const cdRate = this.speedBoostTimer > 0 ? 1.6 : 1;
+      this.dashCooldownTimer = Math.max(0, this.dashCooldownTimer - dt * cdRate);
     }
 
     const move = input.getMovementVector();
@@ -206,8 +231,10 @@ export class Player {
       this.vx = this.dashDirX * CONFIG.PLAYER.DASH_SPEED;
       this.vy = this.dashDirY * CONFIG.PLAYER.DASH_SPEED;
     } else {
-      const targetVx = move.x * CONFIG.PLAYER.SPEED;
-      const targetVy = move.y * CONFIG.PLAYER.SPEED;
+      const moveSpeed =
+        CONFIG.PLAYER.SPEED * (this.speedBoostTimer > 0 ? CONFIG.ENTITIES.SPEED_MULTIPLIER : 1);
+      const targetVx = move.x * moveSpeed;
+      const targetVy = move.y * moveSpeed;
       const rate = hasInput ? CONFIG.PLAYER.ACCELERATION : CONFIG.PLAYER.FRICTION;
       const blend = 1 - Math.exp(-rate * dt);
       this.vx += (targetVx - this.vx) * blend;
@@ -286,6 +313,24 @@ export class Player {
 
     // Invulnerability shield aura & blink
     const invuln = this.hazardInvulnTimer > 0;
+    if (this.shieldTimer > 0) {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius + 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (this.speedBoostTimer > 0) {
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius + 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     if (invuln) {
       ctx.strokeStyle = 'rgba(165, 243, 252, 0.75)';
       ctx.lineWidth = 2;

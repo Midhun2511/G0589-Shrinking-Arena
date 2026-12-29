@@ -281,7 +281,7 @@ export class Game {
       boundaryState.outside || !this.arena.isInside(this.player.x, this.player.y, this.player.radius);
     this.player.outsideZone = outsideSafeZone;
 
-    const { orbsCollected, hitHazard } = this.entities.update(
+    const { orbsCollected, hitHazard, collectedPowerups } = this.entities.update(
       dt,
       this.arena,
       this.player,
@@ -301,7 +301,11 @@ export class Game {
       );
     }
 
-    if (outsideSafeZone) {
+    for (const type of collectedPowerups) {
+      this._applyPowerup(type);
+    }
+
+    if (outsideSafeZone && this.player.shieldTimer <= 0) {
       this.damageVignette = Math.min(0.65, this.damageVignette + dt * 2.4);
       const eliminatedByZone = this.player.takeDamage(CONFIG.PLAYER.OUTSIDE_DAMAGE_PER_SEC * dt);
       if (eliminatedByZone) {
@@ -336,6 +340,31 @@ export class Game {
     }
 
     this._updateHUD();
+  }
+
+  /**
+   * Applies the effect of a collected survival power-up and spawns feedback.
+   * @param {'shield' | 'medkit' | 'speed' | 'stabilizer'} type
+   */
+  _applyPowerup(type) {
+    if (type === 'shield') {
+      this.player.activateShield(CONFIG.ENTITIES.SHIELD_DURATION);
+      this._spawnPopup(this.player.x, this.player.y - 24, 'SHIELD 5s!', '#38bdf8');
+    } else if (type === 'medkit') {
+      this.player.heal(CONFIG.ENTITIES.MEDKIT_HEAL);
+      this._spawnPopup(
+        this.player.x,
+        this.player.y - 24,
+        `+${CONFIG.ENTITIES.MEDKIT_HEAL} HP!`,
+        '#34d399'
+      );
+    } else if (type === 'speed') {
+      this.player.activateSpeedBoost(CONFIG.ENTITIES.SPEED_DURATION);
+      this._spawnPopup(this.player.x, this.player.y - 24, 'SPEED BOOST!', '#fbbf24');
+    } else if (type === 'stabilizer') {
+      this.arena.stabilize(CONFIG.ENTITIES.STABILIZE_DURATION, CONFIG.ENTITIES.STABILIZE_EXPAND);
+      this._spawnPopup(this.player.x, this.player.y - 24, 'ARENA STABILIZED!', '#a78bfa');
+    }
   }
 
   /**
