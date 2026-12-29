@@ -231,7 +231,9 @@ export class Game {
           ? 'LEVEL 2 — SHIFTING STAGE & MOVING PLATFORMS'
           : this.difficultyTier === 3
             ? 'LEVEL 3 — ROTATING OBSTACLES & DANGER ZONES'
-            : `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
+            : this.difficultyTier === 4
+              ? 'LEVEL 4 — MULTI-STAGE SHRINK & DISAPPEARING PLATFORMS'
+              : `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
         CONFIG.COLORS.ARENA_RING_WARN
       );
     }

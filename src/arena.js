@@ -284,6 +284,9 @@ export class Arena {
         range: 96,
         speed: 1.4,
         phase: 0,
+        cycleTimer: 0,
+        visible: true,
+        warning: false,
         minTier: 2,
       },
       {
@@ -298,6 +301,9 @@ export class Arena {
         range: 96,
         speed: 1.4,
         phase: Math.PI,
+        cycleTimer: 3.2,
+        visible: true,
+        warning: false,
         minTier: 2,
       },
     ];
@@ -324,10 +330,12 @@ export class Arena {
       },
     ];
 
-    // Level 3+: cycling dangerous floor zones requiring precise positioning
+    // Level 3+ & Level 4: cycling dangerous floor zones limiting safe areas
     this.dangerZones = [
       { x: cx - 84, y: cy + 68, radius: 32, phase: 0, active: false, minTier: 3 },
       { x: cx + 84, y: cy - 68, radius: 32, phase: Math.PI, active: false, minTier: 3 },
+      { x: cx - 44, y: cy - 44, radius: 22, phase: 0.7, active: false, minTier: 4 },
+      { x: cx + 44, y: cy + 44, radius: 22, phase: Math.PI + 0.7, active: false, minTier: 4 },
     ];
 
     // Symmetric pillar obstacles (minimal 2 pillars in Level 1 tutorial, all 4 at Tier 2+)
@@ -382,16 +390,22 @@ export class Arena {
     this.pulsePhase = 0;
     this.contractionPhase = 0;
     this.stageTime = 0;
+    this.shrinkStageTimer = 0;
+    this.inShrinkSurge = false;
 
     for (const wall of this.walls) {
       wall.x = wall.baseX;
       wall.y = wall.baseY;
     }
-    for (const plat of this.movingPlatforms) {
+    for (let i = 0; i < this.movingPlatforms.length; i += 1) {
+      const plat = this.movingPlatforms[i];
       plat.x = plat.baseX;
       plat.y = plat.baseY;
       plat.vx = 0;
       plat.vy = 0;
+      plat.cycleTimer = i * 3.2;
+      plat.visible = true;
+      plat.warning = false;
     }
 
     const cx = this.centerX;
@@ -466,11 +480,35 @@ export class Arena {
         zone.phase += dt * 1.8;
         zone.active = Math.sin(zone.phase) > 0.15;
       }
+
+      // Level 4+: multi-stage contraction surges & disappearing platforms
+      if (this.difficultyTier >= 4) {
+        this.shrinkStageTimer = (this.shrinkStageTimer + dt) % 6.5;
+        this.inShrinkSurge = this.shrinkStageTimer >= 1.5;
+
+        for (const plat of this._getActivePlatforms()) {
+          plat.cycleTimer = (plat.cycleTimer + dt) % 6.5;
+          if (plat.cycleTimer < 3.5) {
+            plat.visible = true;
+            plat.warning = false;
+          } else if (plat.cycleTimer < 4.5) {
+            plat.visible = true;
+            plat.warning = true;
+          } else {
+            plat.visible = false;
+            plat.warning = false;
+          }
+        }
+      }
     }
-    this.radius = Math.max(this.minRadius, this.radius - this.shrinkRate * dt);
+    const effectiveShrinkRate =
+      this.difficultyTier >= 4 && this.inShrinkSurge
+        ? Math.min(CONFIG.ARENA.MAX_SHRINK_RATE, this.shrinkRate * 1.45)
+        : this.shrinkRate;
+    this.radius = Math.max(this.minRadius, this.radius - effectiveShrinkRate * dt);
     this.pulsePhase += dt * 4;
     if (this.radius > this.minRadius) {
-      this.contractionPhase = (this.contractionPhase + dt * (this.shrinkRate * 0.12)) % 1;
+      this.contractionPhase = (this.contractionPhase + dt * (effectiveShrinkRate * 0.12)) % 1;
     }
 
     const damping = Math.exp(-8 * dt);
@@ -605,6 +643,7 @@ export class Arena {
    */
   applyPlatformCarry(entity, dt) {
     for (const plat of this._getActivePlatforms()) {
+      if (!plat.visible) continue;
       if (
         entity.x >= plat.x &&
         entity.x <= plat.x + plat.w &&
@@ -822,8 +861,20 @@ export class Arena {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.22)';
-      ctx.strokeStyle = '#38bdf8';
+      if (!plat.visible) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath();
+        ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 6);
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
+      const flicker = !plat.warning || Math.sin(this.stageTime * 24) > 0;
+      ctx.globalAlpha = flicker ? 1 : 0.3;
+      ctx.fillStyle = plat.warning ? 'rgba(245, 158, 11, 0.28)' : 'rgba(14, 165, 233, 0.22)';
+      ctx.strokeStyle = plat.warning ? '#f59e0b' : '#38bdf8';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 6);
@@ -1017,6 +1068,21 @@ export class Arena {
       ctx.beginPath();
       ctx.arc(this.centerX, this.centerY, waveRadius, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Level 4+: next shrinking-stage target ring during active surges
+    if (this.difficultyTier >= 4 && this.radius > this.minRadius + 12) {
+      const nextStageRadius = Math.max(this.minRadius, this.radius - 34);
+      ctx.save();
+      ctx.setLineDash([4, 6]);
+      ctx.strokeStyle = this.inShrinkSurge
+        ? 'rgba(251, 113, 133, 0.5)'
+        : 'rgba(245, 158, 11, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(this.centerX, this.centerY, nextStageRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Active shrinking boundary ring
