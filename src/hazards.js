@@ -90,6 +90,18 @@ export class EntityManager {
     let hitHazard = false;
     for (let i = this.hazards.length - 1; i >= 0; i -= 1) {
       const hazard = this.hazards[i];
+      if (hazard.isSeeker) {
+        const toPlayerX = player.x - hazard.x;
+        const toPlayerY = player.y - hazard.y;
+        const dist = Math.hypot(toPlayerX, toPlayerY) || 1;
+        hazard.vx += (toPlayerX / dist) * 140 * dt;
+        hazard.vy += (toPlayerY / dist) * 140 * dt;
+        const speed = Math.hypot(hazard.vx, hazard.vy);
+        if (speed > hazard.maxSpeed) {
+          hazard.vx = (hazard.vx / speed) * hazard.maxSpeed;
+          hazard.vy = (hazard.vy / speed) * hazard.maxSpeed;
+        }
+      }
       hazard.x += hazard.vx * dt;
       hazard.y += hazard.vy * dt;
       arena.bounceHazard(hazard);
@@ -173,7 +185,11 @@ export class EntityManager {
     }
 
     for (const hazard of this.hazards) {
-      const color = hazard.isFast ? '#f59e0b' : CONFIG.COLORS.HAZARD;
+      const color = hazard.isSeeker
+        ? '#c084fc'
+        : hazard.isFast
+          ? '#f59e0b'
+          : CONFIG.COLORS.HAZARD;
       ctx.fillStyle = color;
       ctx.shadowColor = color;
       ctx.shadowBlur = 12;
@@ -229,6 +245,7 @@ export class EntityManager {
         Math.random() * (CONFIG.ENTITIES.HAZARD_MAX_SPEED - CONFIG.ENTITIES.HAZARD_MIN_SPEED)) *
       speedScale;
 
+    const isSeeker = difficultyTier >= 5 && !isFast && Math.random() < 0.35;
     this.hazards.push({
       x,
       y,
@@ -236,6 +253,8 @@ export class EntityManager {
       vy: Math.sin(targetAngle) * speed,
       radius: isFast ? 8 : CONFIG.ENTITIES.HAZARD_RADIUS,
       isFast,
+      isSeeker,
+      maxSpeed: speed * 1.15,
     });
   }
 

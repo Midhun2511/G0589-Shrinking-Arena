@@ -308,7 +308,7 @@ export class Arena {
       },
     ];
 
-    // Level 3+: rotating obstacle beams anchored on diagonal hubs
+    // Level 3+ & Level 5: rotating obstacle beams anchored on diagonal and inner hubs
     this.rotatingObstacles = [
       {
         cx: cx - offsetX,
@@ -328,17 +328,37 @@ export class Arena {
         speed: -1.45,
         minTier: 3,
       },
+      {
+        cx: cx - 64,
+        cy,
+        halfLength: 26,
+        thickness: 9,
+        angle: 0.4,
+        speed: 2.15,
+        minTier: 5,
+      },
+      {
+        cx: cx + 64,
+        cy,
+        halfLength: 26,
+        thickness: 9,
+        angle: -0.4,
+        speed: -2.15,
+        minTier: 5,
+      },
     ];
 
-    // Level 3+ & Level 4: cycling dangerous floor zones limiting safe areas
+    // Level 3+, 4 & 5: cycling dangerous floor zones limiting safe areas
     this.dangerZones = [
       { x: cx - 84, y: cy + 68, radius: 32, phase: 0, active: false, minTier: 3 },
       { x: cx + 84, y: cy - 68, radius: 32, phase: Math.PI, active: false, minTier: 3 },
       { x: cx - 44, y: cy - 44, radius: 22, phase: 0.7, active: false, minTier: 4 },
       { x: cx + 44, y: cy + 44, radius: 22, phase: Math.PI + 0.7, active: false, minTier: 4 },
+      { x: cx - 44, y: cy + 44, radius: 20, phase: 1.5, active: false, minTier: 5 },
+      { x: cx + 44, y: cy - 44, radius: 20, phase: Math.PI + 1.5, active: false, minTier: 5 },
     ];
 
-    // Symmetric pillar obstacles (minimal 2 pillars in Level 1 tutorial, all 4 at Tier 2+)
+    // Symmetric pillar obstacles (minimal 2 in Level 1, 4 at Tier 2+, +2 inner pillars at Level 5)
     const offsetX = 128;
     const offsetY = 98;
     const pillarRadius = 18;
@@ -347,6 +367,8 @@ export class Arena {
       { x: cx + offsetX, y: cy + offsetY, radius: pillarRadius, minTier: 1 },
       { x: cx + offsetX, y: cy - offsetY, radius: pillarRadius, minTier: 2 },
       { x: cx - offsetX, y: cy + offsetY, radius: pillarRadius, minTier: 2 },
+      { x: cx, y: cy - 68, radius: 13, minTier: 5 },
+      { x: cx, y: cy + 68, radius: 13, minTier: 5 },
     ];
   }
 
@@ -483,8 +505,10 @@ export class Arena {
 
       // Level 4+: multi-stage contraction surges & disappearing platforms
       if (this.difficultyTier >= 4) {
-        this.shrinkStageTimer = (this.shrinkStageTimer + dt) % 6.5;
-        this.inShrinkSurge = this.shrinkStageTimer >= 1.5;
+        const cycleLen = this.difficultyTier >= 5 ? 4.5 : 6.5;
+        const holdLen = this.difficultyTier >= 5 ? 0.8 : 1.5;
+        this.shrinkStageTimer = (this.shrinkStageTimer + dt) % cycleLen;
+        this.inShrinkSurge = this.shrinkStageTimer >= holdLen;
 
         for (const plat of this._getActivePlatforms()) {
           plat.cycleTimer = (plat.cycleTimer + dt) % 6.5;
@@ -501,9 +525,10 @@ export class Arena {
         }
       }
     }
+    const surgeMultiplier = this.difficultyTier >= 5 ? 1.65 : 1.45;
     const effectiveShrinkRate =
       this.difficultyTier >= 4 && this.inShrinkSurge
-        ? Math.min(CONFIG.ARENA.MAX_SHRINK_RATE, this.shrinkRate * 1.45)
+        ? Math.min(CONFIG.ARENA.MAX_SHRINK_RATE, this.shrinkRate * surgeMultiplier)
         : this.shrinkRate;
     this.radius = Math.max(this.minRadius, this.radius - effectiveShrinkRate * dt);
     this.pulsePhase += dt * 4;
