@@ -1,7 +1,145 @@
 import { CONFIG } from './config.js';
 
 /**
- * Manages the shrinking circular arena, floor patterns, walls, and obstacles.
+ * Resolves circle-vs-AABB collision, pushing the circle out and adjusting velocity.
+ * @param {{ x: number, y: number, vx?: number, vy?: number, radius: number }} entity
+ * @param {{ x: number, y: number, w: number, h: number }} rect
+ * @param {number} restitution 0 for slide, 1 for elastic bounce.
+ * @returns {boolean}
+ */
+function resolveCircleRect(entity, rect, restitution = 0) {
+  const closestX = Math.max(rect.x, Math.min(entity.x, rect.x + rect.w));
+  const closestY = Math.max(rect.y, Math.min(entity.y, rect.y + rect.h));
+  const dx = entity.x - closestX;
+  const dy = entity.y - closestY;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq >= entity.radius * entity.radius) {
+    return false;
+  }
+
+  let nx = 0;
+  let ny = 0;
+  let overlap = 0;
+  const dist = Math.sqrt(distSq);
+
+  if (dist > 0.0001) {
+    nx = dx / dist;
+    ny = dy / dist;
+    overlap = entity.radius - dist;
+  } else {
+    const left = entity.x - rect.x;
+    const right = rect.x + rect.w - entity.x;
+    const top = entity.y - rect.y;
+    const bottom = rect.y + rect.h - entity.y;
+    const minEdge = Math.min(left, right, top, bottom);
+    if (minEdge === left) {
+      nx = -1;
+      overlap = left + entity.radius;
+    } else if (minEdge === right) {
+      nx = 1;
+      overlap = right + entity.radius;
+    } else if (minEdge === top) {
+      ny = -1;
+      overlap = top + entity.radius;
+    } else {
+      ny = 1;
+      overlap = bottom + entity.radius;
+    }
+  }
+
+  entity.x += nx * overlap;
+  entity.y += ny * overlap;
+
+  if (typeof entity.vx === 'number' && typeof entity.vy === 'number') {
+    const dot = entity.vx * nx + entity.vy * ny;
+    if (dot < 0) {
+      entity.vx -= (1 + restitution) * dot * nx;
+      entity.vy -= (1 + restitution) * dot * ny;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Resolves circle-vs-static-circle collision, pushing entity out and adjusting velocity.
+ * @param {{ x: number, y: number, vx?: number, vy?: number, radius: number }} entity
+ * @param {{ x: number, y: number, radius: number }} circle
+ * @param {number} restitution 0 for slide, 1 for elastic bounce.
+ * @returns {boolean}
+ */
+function resolveCircleStatic(entity, circle, restitution = 0) {
+  const dx = entity.x - circle.x;
+  const dy = entity.y - circle.y;
+  const minDist = entity.radius + circle.radius;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq >= minDist * minDist) {
+    return false;
+  }
+
+  const dist = Math.sqrt(distSq) || 0.0001;
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const overlap = minDist - dist;
+
+  entity.x += nx * overlap;
+  entity.y += ny * overlap;
+
+  if (typeof entity.vx === 'number' && typeof entity.vy === 'number') {
+    const dot = entity.vx * nx + entity.vy * ny;
+    if (dot < 0) {
+      entity.vx -= (1 + restitution) * dot * nx;
+      entity.vy -= (1 + restitution) * dot * ny;
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Resolves collision between two dynamic solid circles with momentum exchange.
+ * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} a
+ * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} b
+ * @param {number} aShare Fraction of overlap pushed onto `a` (0..1).
+ * @returns {boolean}
+ */
+function resolveDynamicCircles(a, b, aShare = 0.5) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const minDist = a.radius + b.radius;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq >= minDist * minDist) {
+    return false;
+  }
+
+  const dist = Math.sqrt(distSq) || 0.0001;
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const overlap = minDist - dist;
+
+  a.x += nx * overlap * aShare;
+  a.y += ny * overlap * aShare;
+  b.x -= nx * overlap * (1 - aShare);
+  b.y -= ny * overlap * (1 - aShare);
+
+  const rvx = a.vx - b.vx;
+  const rvy = a.vy - b.vy;
+  const relDot = rvx * nx + rvy * ny;
+  if (relDot < 0) {
+    a.vx -= relDot * nx * aShare;
+    a.vy -= relDot * ny * aShare;
+    b.vx += relDot * nx * (1 - aShare);
+    b.vy += relDot * ny * (1 - aShare);
+  }
+
+  return true;
+}
+
+/**
+ * Manages the shrinking circular arena, floor patterns, walls, obstacles, and solid objects.
  */
 export class Arena {
   /**
@@ -13,6 +151,7 @@ export class Arena {
     this.centerY = centerY;
     this.walls = [];
     this.obstacles = [];
+    this.solidObjects = [];
     this._buildLayout();
     this.reset();
   }
@@ -42,17 +181,28 @@ export class Arena {
     ];
   }
 
-  /** Resets arena radius and shrink rate to initial values. */
+  /** Resets arena radius, shrink rate, and solid kinetic objects. */
   reset() {
     this.initialRadius = CONFIG.ARENA.INITIAL_RADIUS;
     this.minRadius = CONFIG.ARENA.MIN_RADIUS;
     this.radius = this.initialRadius;
     this.shrinkRate = CONFIG.ARENA.BASE_SHRINK_RATE;
     this.pulsePhase = 0;
+
+    const cx = this.centerX;
+    const cy = this.centerY;
+    const offset = 96;
+    const solidRadius = 14;
+    this.solidObjects = [
+      { x: cx - offset, y: cy, vx: 0, vy: 0, radius: solidRadius },
+      { x: cx + offset, y: cy, vx: 0, vy: 0, radius: solidRadius },
+      { x: cx, y: cy - offset, vx: 0, vy: 0, radius: solidRadius },
+      { x: cx, y: cy + offset, vx: 0, vy: 0, radius: solidRadius },
+    ];
   }
 
   /**
-   * Updates arena contraction over time.
+   * Updates arena contraction and solid kinetic object physics.
    * @param {number} dt Delta time in seconds.
    */
   update(dt) {
@@ -62,6 +212,26 @@ export class Arena {
     );
     this.radius = Math.max(this.minRadius, this.radius - this.shrinkRate * dt);
     this.pulsePhase += dt * 4;
+
+    const damping = Math.exp(-8 * dt);
+    for (let i = 0; i < this.solidObjects.length; i += 1) {
+      const obj = this.solidObjects[i];
+      obj.x += obj.vx * dt;
+      obj.y += obj.vy * dt;
+      obj.vx *= damping;
+      obj.vy *= damping;
+
+      for (const wall of this.walls) {
+        resolveCircleRect(obj, wall, 0.25);
+      }
+      for (const obs of this.obstacles) {
+        resolveCircleStatic(obj, obs, 0.25);
+      }
+      for (let j = i + 1; j < this.solidObjects.length; j += 1) {
+        resolveDynamicCircles(obj, this.solidObjects[j], 0.5);
+      }
+      this._clampToCanvas(obj);
+    }
   }
 
   /**
@@ -96,7 +266,7 @@ export class Arena {
   }
 
   /**
-   * Checks whether a circle overlaps any wall or obstacle.
+   * Checks whether a circle overlaps any wall, obstacle, or solid object.
    * @param {number} x
    * @param {number} y
    * @param {number} entityRadius
@@ -113,10 +283,10 @@ export class Arena {
       }
     }
 
-    for (const obs of this.obstacles) {
-      const minDist = obs.radius + entityRadius;
-      const dx = x - obs.x;
-      const dy = y - obs.y;
+    for (const circle of [...this.obstacles, ...this.solidObjects]) {
+      const minDist = circle.radius + entityRadius;
+      const dx = x - circle.x;
+      const dy = y - circle.y;
       if (dx * dx + dy * dy < minDist * minDist) {
         return true;
       }
@@ -126,96 +296,70 @@ export class Arena {
   }
 
   /**
-   * Pushes a circular entity out of any intersecting walls or obstacles.
-   * @param {{ x: number, y: number, radius: number }} entity
+   * Resolves player collisions against walls, obstacles, solid objects, and canvas bounds.
+   * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} entity
    */
   resolveCollision(entity) {
     for (const wall of this.walls) {
-      const closestX = Math.max(wall.x, Math.min(entity.x, wall.x + wall.w));
-      const closestY = Math.max(wall.y, Math.min(entity.y, wall.y + wall.h));
-      const dx = entity.x - closestX;
-      const dy = entity.y - closestY;
-      const distSq = dx * dx + dy * dy;
-
-      if (distSq < entity.radius * entity.radius) {
-        const dist = Math.sqrt(distSq);
-        if (dist > 0.0001) {
-          const overlap = entity.radius - dist;
-          entity.x += (dx / dist) * overlap;
-          entity.y += (dy / dist) * overlap;
-        } else {
-          // Center is inside AABB; push out along shortest axis
-          const left = entity.x - wall.x;
-          const right = wall.x + wall.w - entity.x;
-          const top = entity.y - wall.y;
-          const bottom = wall.y + wall.h - entity.y;
-          const minEdge = Math.min(left, right, top, bottom);
-          if (minEdge === left) entity.x = wall.x - entity.radius;
-          else if (minEdge === right) entity.x = wall.x + wall.w + entity.radius;
-          else if (minEdge === top) entity.y = wall.y - entity.radius;
-          else entity.y = wall.y + wall.h + entity.radius;
+      resolveCircleRect(entity, wall, 0);
+    }
+    for (const obs of this.obstacles) {
+      resolveCircleStatic(entity, obs, 0);
+    }
+    for (const obj of this.solidObjects) {
+      if (resolveDynamicCircles(entity, obj, 0.45)) {
+        // Re-check static walls/pillars if a crate pushed the player
+        for (const wall of this.walls) {
+          resolveCircleRect(entity, wall, 0);
+        }
+        for (const obs of this.obstacles) {
+          resolveCircleStatic(entity, obs, 0);
         }
       }
     }
-
-    for (const obs of this.obstacles) {
-      const dx = entity.x - obs.x;
-      const dy = entity.y - obs.y;
-      const minDist = entity.radius + obs.radius;
-      const distSq = dx * dx + dy * dy;
-      if (distSq < minDist * minDist) {
-        const dist = Math.sqrt(distSq) || 0.0001;
-        const overlap = minDist - dist;
-        entity.x += (dx / dist) * overlap;
-        entity.y += (dy / dist) * overlap;
-      }
-    }
+    this._clampToCanvas(entity);
   }
 
   /**
-   * Reflects a moving circular hazard off walls and obstacles.
+   * Reflects a moving circular hazard off walls, obstacles, and solid objects.
    * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} hazard
    */
   bounceHazard(hazard) {
     for (const wall of this.walls) {
-      const closestX = Math.max(wall.x, Math.min(hazard.x, wall.x + wall.w));
-      const closestY = Math.max(wall.y, Math.min(hazard.y, wall.y + wall.h));
-      const dx = hazard.x - closestX;
-      const dy = hazard.y - closestY;
-      const distSq = dx * dx + dy * dy;
-      if (distSq < hazard.radius * hazard.radius) {
-        const dist = Math.sqrt(distSq) || 0.0001;
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const overlap = hazard.radius - dist;
-        hazard.x += nx * overlap;
-        hazard.y += ny * overlap;
-        const dot = hazard.vx * nx + hazard.vy * ny;
-        if (dot < 0) {
-          hazard.vx -= 2 * dot * nx;
-          hazard.vy -= 2 * dot * ny;
-        }
-      }
+      resolveCircleRect(hazard, wall, 1);
+    }
+    for (const obs of this.obstacles) {
+      resolveCircleStatic(hazard, obs, 1);
+    }
+    for (const obj of this.solidObjects) {
+      resolveCircleStatic(hazard, obj, 1);
+    }
+  }
+
+  /**
+   * Keeps an entity within the physical canvas bounds and zeroes outward velocity.
+   * @param {{ x: number, y: number, vx?: number, vy?: number, radius: number }} entity
+   */
+  _clampToCanvas(entity) {
+    const minX = entity.radius;
+    const maxX = CONFIG.CANVAS_WIDTH - entity.radius;
+    const minY = entity.radius;
+    const maxY = CONFIG.CANVAS_HEIGHT - entity.radius;
+
+    if (entity.x < minX) {
+      entity.x = minX;
+      if (typeof entity.vx === 'number' && entity.vx < 0) entity.vx = 0;
+    } else if (entity.x > maxX) {
+      entity.x = maxX;
+      if (typeof entity.vx === 'number' && entity.vx > 0) entity.vx = 0;
     }
 
-    for (const obs of this.obstacles) {
-      const dx = hazard.x - obs.x;
-      const dy = hazard.y - obs.y;
-      const minDist = hazard.radius + obs.radius;
-      const distSq = dx * dx + dy * dy;
-      if (distSq < minDist * minDist) {
-        const dist = Math.sqrt(distSq) || 0.0001;
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const overlap = minDist - dist;
-        hazard.x += nx * overlap;
-        hazard.y += ny * overlap;
-        const dot = hazard.vx * nx + hazard.vy * ny;
-        if (dot < 0) {
-          hazard.vx -= 2 * dot * nx;
-          hazard.vy -= 2 * dot * ny;
-        }
-      }
+    if (entity.y < minY) {
+      entity.y = minY;
+      if (typeof entity.vy === 'number' && entity.vy < 0) entity.vy = 0;
+    } else if (entity.y > maxY) {
+      entity.y = maxY;
+      if (typeof entity.vy === 'number' && entity.vy > 0) entity.vy = 0;
     }
   }
 
@@ -336,6 +480,29 @@ export class Arena {
       // Inner geometric core
       ctx.beginPath();
       ctx.arc(obs.x, obs.y, obs.radius * 0.45, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Solid kinetic objects (pushable crates)
+    for (const obj of this.solidObjects) {
+      const inside = this.isInside(obj.x, obj.y, 0);
+      ctx.globalAlpha = inside ? 1 : 0.38;
+
+      ctx.fillStyle = CONFIG.COLORS.SOLID_FILL;
+      ctx.strokeStyle = CONFIG.COLORS.SOLID_STROKE;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(obj.x, obj.y, obj.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cross-brace detail
+      const d = obj.radius * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(obj.x - d, obj.y - d);
+      ctx.lineTo(obj.x + d, obj.y + d);
+      ctx.moveTo(obj.x + d, obj.y - d);
+      ctx.lineTo(obj.x - d, obj.y + d);
       ctx.stroke();
     }
 

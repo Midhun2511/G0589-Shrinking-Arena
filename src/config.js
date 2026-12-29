@@ -68,6 +68,8 @@ export const CONFIG = {
     WALL_STROKE: '#38bdf8',
     OBSTACLE_FILL: '#1b2842',
     OBSTACLE_STROKE: '#67e8f9',
+    SOLID_FILL: '#272018',
+    SOLID_STROKE: '#f59e0b',
     PLAYER: '#38bdf8',
     PLAYER_DASH: '#a5f3fc',
     ORB: '#34d399',
