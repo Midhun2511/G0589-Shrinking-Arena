@@ -139,6 +139,56 @@ function resolveDynamicCircles(a, b, aShare = 0.5) {
 }
 
 /**
+ * Resolves circle-vs-rotated-capsule collision for spinning obstacle beams.
+ * @param {{ x: number, y: number, vx?: number, vy?: number, radius: number }} entity
+ * @param {{ cx: number, cy: number, halfLength: number, thickness: number, angle: number }} beam
+ * @param {number} restitution
+ * @returns {boolean}
+ */
+function resolveCircleBeam(entity, beam, restitution = 0) {
+  const cos = Math.cos(beam.angle);
+  const sin = Math.sin(beam.angle);
+  const x1 = beam.cx - cos * beam.halfLength;
+  const y1 = beam.cy - sin * beam.halfLength;
+  const x2 = beam.cx + cos * beam.halfLength;
+  const y2 = beam.cy + sin * beam.halfLength;
+
+  const segX = x2 - x1;
+  const segY = y2 - y1;
+  const segLenSq = segX * segX + segY * segY || 0.0001;
+  const t = Math.max(0, Math.min(1, ((entity.x - x1) * segX + (entity.y - y1) * segY) / segLenSq));
+
+  const closestX = x1 + t * segX;
+  const closestY = y1 + t * segY;
+  const dx = entity.x - closestX;
+  const dy = entity.y - closestY;
+  const minDist = entity.radius + beam.thickness / 2;
+  const distSq = dx * dx + dy * dy;
+
+  if (distSq >= minDist * minDist) {
+    return false;
+  }
+
+  const dist = Math.sqrt(distSq) || 0.0001;
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const overlap = minDist - dist;
+
+  entity.x += nx * overlap;
+  entity.y += ny * overlap;
+
+  if (typeof entity.vx === 'number' && typeof entity.vy === 'number') {
+    const dot = entity.vx * nx + entity.vy * ny;
+    if (dot < 0) {
+      entity.vx -= (1 + restitution) * dot * nx;
+      entity.vy -= (1 + restitution) * dot * ny;
+    }
+  }
+
+  return true;
+}
+
+/**
  * Manages the shrinking circular arena, floor patterns, walls, obstacles, and solid objects.
  */
 export class Arena {
@@ -153,6 +203,8 @@ export class Arena {
     this.obstacles = [];
     this.solidObjects = [];
     this.movingPlatforms = [];
+    this.rotatingObstacles = [];
+    this.dangerZones = [];
     this._buildLayout();
     this.reset();
   }
@@ -250,6 +302,34 @@ export class Arena {
       },
     ];
 
+    // Level 3+: rotating obstacle beams anchored on diagonal hubs
+    this.rotatingObstacles = [
+      {
+        cx: cx - offsetX,
+        cy: cy - offsetY,
+        halfLength: 44,
+        thickness: 10,
+        angle: 0,
+        speed: 1.45,
+        minTier: 3,
+      },
+      {
+        cx: cx + offsetX,
+        cy: cy + offsetY,
+        halfLength: 44,
+        thickness: 10,
+        angle: Math.PI / 2,
+        speed: -1.45,
+        minTier: 3,
+      },
+    ];
+
+    // Level 3+: cycling dangerous floor zones requiring precise positioning
+    this.dangerZones = [
+      { x: cx - 84, y: cy + 68, radius: 32, phase: 0, active: false, minTier: 3 },
+      { x: cx + 84, y: cy - 68, radius: 32, phase: Math.PI, active: false, minTier: 3 },
+    ];
+
     // Symmetric pillar obstacles (minimal 2 pillars in Level 1 tutorial, all 4 at Tier 2+)
     const offsetX = 128;
     const offsetY = 98;
@@ -280,6 +360,16 @@ export class Arena {
   /** @returns {Array} */
   _getActivePlatforms() {
     return this.movingPlatforms.filter((p) => p.minTier <= this.difficultyTier);
+  }
+
+  /** @returns {Array} */
+  _getActiveRotatingObstacles() {
+    return this.rotatingObstacles.filter((r) => r.minTier <= this.difficultyTier);
+  }
+
+  /** @returns {Array} */
+  _getActiveDangerZones() {
+    return this.dangerZones.filter((z) => z.minTier <= this.difficultyTier);
   }
 
   /** Resets arena radius, shrink rate, shifting geometry, and solid kinetic objects. */
@@ -366,6 +456,15 @@ export class Arena {
         plat.x = plat.baseX + Math.sin(this.stageTime * plat.speed + plat.phase) * plat.range;
         plat.vx = dt > 0 ? (plat.x - prevX) / dt : 0;
         plat.vy = 0;
+      }
+
+      // Level 3+: rotating obstacle beams and cycling danger zones
+      for (const beam of this._getActiveRotatingObstacles()) {
+        beam.angle += beam.speed * dt;
+      }
+      for (const zone of this._getActiveDangerZones()) {
+        zone.phase += dt * 1.8;
+        zone.active = Math.sin(zone.phase) > 0.15;
       }
     }
     this.radius = Math.max(this.minRadius, this.radius - this.shrinkRate * dt);
@@ -534,14 +633,20 @@ export class Arena {
     for (const obs of activeObstacles) {
       resolveCircleStatic(entity, obs, 0);
     }
+    for (const beam of this._getActiveRotatingObstacles()) {
+      resolveCircleBeam(entity, beam, 0);
+    }
     for (const obj of this._getActiveSolidObjects()) {
       if (resolveDynamicCircles(entity, obj, 0.45)) {
-        // Re-check static walls/pillars if a crate pushed the player
+        // Re-check static walls/pillars/beams if a crate pushed the player
         for (const wall of activeWalls) {
           resolveCircleRect(entity, wall, 0);
         }
         for (const obs of activeObstacles) {
           resolveCircleStatic(entity, obs, 0);
+        }
+        for (const beam of this._getActiveRotatingObstacles()) {
+          resolveCircleBeam(entity, beam, 0);
         }
       }
     }
@@ -549,7 +654,25 @@ export class Arena {
   }
 
   /**
-   * Reflects a moving circular hazard off walls, obstacles, and solid objects.
+   * Checks whether an entity is standing inside an active dangerous floor zone.
+   * @param {{ x: number, y: number, radius: number }} entity
+   * @returns {boolean}
+   */
+  isInDangerZone(entity) {
+    for (const zone of this._getActiveDangerZones()) {
+      if (!zone.active) continue;
+      const dx = entity.x - zone.x;
+      const dy = entity.y - zone.y;
+      const minDist = entity.radius + zone.radius;
+      if (dx * dx + dy * dy <= minDist * minDist) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Reflects a moving circular hazard off walls, obstacles, rotating beams, and solid objects.
    * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} hazard
    */
   bounceHazard(hazard) {
@@ -558,6 +681,9 @@ export class Arena {
     }
     for (const obs of this._getActiveObstacles()) {
       resolveCircleStatic(hazard, obs, 1);
+    }
+    for (const beam of this._getActiveRotatingObstacles()) {
+      resolveCircleBeam(hazard, beam, 1);
     }
     for (const obj of this._getActiveSolidObjects()) {
       resolveCircleStatic(hazard, obj, 1);
@@ -716,6 +842,28 @@ export class Arena {
       ctx.stroke();
       ctx.restore();
     }
+
+    // Level 3+: cycling dangerous floor zones
+    for (const zone of this._getActiveDangerZones()) {
+      ctx.save();
+      if (zone.active) {
+        ctx.fillStyle = 'rgba(251, 113, 133, 0.28)';
+        ctx.strokeStyle = CONFIG.COLORS.HAZARD;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   /**
@@ -779,6 +927,23 @@ export class Arena {
       ctx.moveTo(obj.x + d, obj.y - d);
       ctx.lineTo(obj.x - d, obj.y + d);
       ctx.stroke();
+    }
+
+    // Level 3+: rotating obstacle beams
+    for (const beam of this._getActiveRotatingObstacles()) {
+      const inside = this.isInside(beam.cx, beam.cy, 0);
+      ctx.save();
+      ctx.globalAlpha = inside ? 1 : 0.4;
+      ctx.translate(beam.cx, beam.cy);
+      ctx.rotate(beam.angle);
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-beam.halfLength, -beam.thickness / 2, beam.halfLength * 2, beam.thickness, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.globalAlpha = 1;

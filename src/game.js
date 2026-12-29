@@ -229,7 +229,9 @@ export class Game {
         64,
         this.difficultyTier === 2
           ? 'LEVEL 2 — SHIFTING STAGE & MOVING PLATFORMS'
-          : `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
+          : this.difficultyTier === 3
+            ? 'LEVEL 3 — ROTATING OBSTACLES & DANGER ZONES'
+            : `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
         CONFIG.COLORS.ARENA_RING_WARN
       );
     }
@@ -300,6 +302,15 @@ export class Game {
       const eliminatedByZone = this.player.takeDamage(CONFIG.PLAYER.OUTSIDE_DAMAGE_PER_SEC * dt);
       if (eliminatedByZone) {
         this._triggerGameOver('OUTSIDE SAFE ZONE — ELIMINATED');
+        return;
+      }
+    }
+
+    if (this.arena.isInDangerZone(this.player) && !this.player.isInvulnerable()) {
+      this.damageVignette = Math.min(0.65, this.damageVignette + dt * 2.2);
+      const eliminatedByDanger = this.player.takeDamage(28 * dt);
+      if (eliminatedByDanger) {
+        this._triggerGameOver('DANGER ZONE — ELIMINATED');
         return;
       }
     }
