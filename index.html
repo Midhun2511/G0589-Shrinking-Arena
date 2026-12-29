@@ -53,19 +53,67 @@
       <canvas id="gameCanvas" width="960" height="640"></canvas>
 
       <section id="menuOverlay" class="overlay overlay--visible" aria-label="Start Menu">
-        <div class="panel">
+        <div class="panel panel--menu">
           <p class="eyebrow">G0589</p>
           <h1>SHRINKING ARENA</h1>
           <p class="subtitle">
-            Level 1 starts in Tutorial Mode with slow contraction and minimal obstacles. Stay inside the ring and
-            collect energy cores to survive.
+            Survive the collapsing perimeter, dodge dynamic hazards, and master all 5 escalating stages.
           </p>
-          <ul class="controls-list">
-            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>Arrows</kbd> Move</li>
-            <li><kbd>Space</kbd> Dash</li>
-            <li><kbd>P</kbd> / <kbd>Esc</kbd> Pause</li>
+
+          <div class="level-select" role="group" aria-label="Select Starting Level">
+            <span class="section-label">SELECT LEVEL</span>
+            <div class="level-grid">
+              <button class="level-btn level-btn--active" type="button" data-level="1">
+                <span>LVL 1</span>
+                <small>Tutorial</small>
+              </button>
+              <button class="level-btn" type="button" data-level="2">
+                <span>LVL 2</span>
+                <small>Shifting</small>
+              </button>
+              <button class="level-btn" type="button" data-level="3">
+                <span>LVL 3</span>
+                <small>Rotating</small>
+              </button>
+              <button class="level-btn" type="button" data-level="4">
+                <span>LVL 4</span>
+                <small>Surges</small>
+              </button>
+              <button class="level-btn" type="button" data-level="5">
+                <span>LVL 5</span>
+                <small>Ultimate</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="controls-card">
+            <span class="section-label">KEYBOARD CONTROLS</span>
+            <ul class="controls-list controls-list--grid">
+              <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Move</li>
+              <li><kbd>Space</kbd> Dash (i-frames)</li>
+              <li><kbd>P</kbd> / <kbd>Esc</kbd> Pause</li>
+              <li><kbd>Enter</kbd> Start / Next</li>
+            </ul>
+          </div>
+
+          <div class="actions">
+            <button id="startBtn" class="btn btn--primary" type="button">PLAY</button>
+            <button id="instructionsBtn" class="btn btn--ghost" type="button">INSTRUCTIONS</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="instructionsOverlay" class="overlay" aria-label="Instructions">
+        <div class="panel panel--menu">
+          <p class="eyebrow">SURVIVAL GUIDE</p>
+          <h2>HOW TO PLAY</h2>
+          <ul class="guide-list">
+            <li><strong>Stay Inside:</strong> Stepping outside the cyan perimeter drains HP rapidly.</li>
+            <li><strong>Collect Cores:</strong> Green orbs restore HP, expand the arena, and add score.</li>
+            <li><strong>Power-Ups:</strong> Grab <em>Shield (S)</em>, <em>Medkit (+)</em>, <em>Speed (»)</em>, and <em>Stabilizer (◈)</em>.</li>
+            <li><strong>Scoring:</strong> Earn points for survival time, distance traveled, near-miss dodges, and clearing levels.</li>
           </ul>
-          <button id="startBtn" class="btn btn--primary" type="button">START GAME</button>
+          <button id="backToMenuBtn" class="btn btn--primary" type="button">BACK TO MENU</button>
         </div>
       </section>
 

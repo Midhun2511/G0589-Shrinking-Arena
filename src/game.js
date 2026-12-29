@@ -25,7 +25,9 @@ export class Game {
     this.state = CONFIG.GAME_STATES.MENU;
     this.score = 0;
     this.elapsedTime = 0;
+    this.selectedStartLevel = 1;
     this.difficultyTier = 1;
+    this.showInstructions = false;
     this.dodgesCount = 0;
     this.lastDistanceScored = 0;
     this.level2Countdown = 0;
@@ -141,23 +143,26 @@ export class Game {
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
   }
 
-  /** Starts or restarts a fresh game run. */
-  startNewGame() {
+  /** Starts or restarts a fresh game run at the chosen starting level. */
+  startNewGame(startLevel = this.selectedStartLevel) {
+    const level = Math.max(1, Math.min(5, startLevel));
     this.arena.reset();
     this.player.reset();
     this.entities.reset();
     this.score = 0;
-    this.elapsedTime = 0;
-    this.difficultyTier = 1;
+    this.difficultyTier = level;
+    this.elapsedTime = (level - 1) * CONFIG.DIFFICULTY.TIER_DURATION;
     this.dodgesCount = 0;
     this.lastDistanceScored = 0;
-    this.level2Countdown = 0;
-    this.level2Cleared = false;
-    this.pendingNextTier = 2;
+    this.level2Countdown = level === 2 ? 25.0 : 0;
+    this.level2Cleared = level > 2;
+    this.pendingNextTier = level + 1;
     this.endlessMode = false;
+    this.showInstructions = false;
     this.shakeTimer = 0;
     this.damageVignette = 0;
     this.popups = [];
+    this.arena.setDifficulty(level);
     this.state = CONFIG.GAME_STATES.PLAYING;
     this._syncOverlays();
     this._updateHUD();
@@ -659,22 +664,45 @@ export class Game {
     this._syncOverlays();
   }
 
-  /** Wires overlay button click handlers. */
+  /** Wires overlay button click handlers and level selection. */
   _bindUI() {
-    this.ui.startBtn.addEventListener('click', () => this.startNewGame());
+    this.ui.startBtn.addEventListener('click', () => this.startNewGame(this.selectedStartLevel));
+    this.ui.instructionsBtn.addEventListener('click', () => {
+      this.showInstructions = true;
+      this._syncOverlays();
+    });
+    this.ui.backToMenuBtn.addEventListener('click', () => {
+      this.showInstructions = false;
+      this._syncOverlays();
+    });
+    this.ui.levelButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedStartLevel = Number(btn.dataset.level) || 1;
+        this.ui.levelButtons.forEach((b) =>
+          b.classList.toggle('level-btn--active', b === btn)
+        );
+      });
+    });
     this.ui.resumeBtn.addEventListener('click', () => this.togglePause());
-    this.ui.restartPauseBtn.addEventListener('click', () => this.startNewGame());
+    this.ui.restartPauseBtn.addEventListener('click', () => this.startNewGame(1));
     this.ui.nextLevelBtn.addEventListener('click', () => this.proceedToNextLevel());
-    this.ui.restartLevelBtn.addEventListener('click', () => this.startNewGame());
-    this.ui.victoryRestartBtn.addEventListener('click', () => this.startNewGame());
+    this.ui.restartLevelBtn.addEventListener('click', () => this.startNewGame(1));
+    this.ui.victoryRestartBtn.addEventListener('click', () => this.startNewGame(1));
     this.ui.endlessBtn.addEventListener('click', () => this.enterEndlessMode());
-    this.ui.restartBtn.addEventListener('click', () => this.startNewGame());
+    this.ui.restartBtn.addEventListener('click', () => this.startNewGame(this.selectedStartLevel));
   }
 
   /** Updates overlay visibility based on current game state. */
   _syncOverlays() {
     const { MENU, PAUSED, LEVEL_COMPLETE, VICTORY, GAME_OVER } = CONFIG.GAME_STATES;
-    this.ui.menuOverlay.classList.toggle('overlay--visible', this.state === MENU);
+    this.ui.menuOverlay.classList.toggle(
+      'overlay--visible',
+      this.state === MENU && !this.showInstructions
+    );
+    this.ui.instructionsOverlay.classList.toggle(
+      'overlay--visible',
+      this.state === MENU && this.showInstructions
+    );
     this.ui.pauseOverlay.classList.toggle('overlay--visible', this.state === PAUSED);
     this.ui.levelCompleteOverlay.classList.toggle(
       'overlay--visible',
