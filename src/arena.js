@@ -152,21 +152,102 @@ export class Arena {
     this.walls = [];
     this.obstacles = [];
     this.solidObjects = [];
+    this.movingPlatforms = [];
     this._buildLayout();
     this.reset();
   }
 
-  /** Builds symmetric tactical walls and pillar obstacles around the central playable area. */
+  /** Builds symmetric tactical walls, pillar obstacles, and Level 2+ moving platforms. */
   _buildLayout() {
     const cx = this.centerX;
     const cy = this.centerY;
 
-    // Four perimeter cover walls framing the central playable hub (introduced at Tier 2)
+    // Four perimeter cover walls framing the central playable hub (introduced & shifting at Tier 2+)
     this.walls = [
-      { x: cx - 38, y: cy - 178, w: 76, h: 16, minTier: 2 },
-      { x: cx - 38, y: cy + 162, w: 76, h: 16, minTier: 2 },
-      { x: cx - 198, y: cy - 38, w: 16, h: 76, minTier: 2 },
-      { x: cx + 182, y: cy - 38, w: 16, h: 76, minTier: 2 },
+      {
+        x: cx - 38,
+        y: cy - 178,
+        baseX: cx - 38,
+        baseY: cy - 178,
+        w: 76,
+        h: 16,
+        shiftAxis: 'x',
+        shiftRange: 56,
+        shiftSpeed: 1.3,
+        shiftPhase: 0,
+        minTier: 2,
+      },
+      {
+        x: cx - 38,
+        y: cy + 162,
+        baseX: cx - 38,
+        baseY: cy + 162,
+        w: 76,
+        h: 16,
+        shiftAxis: 'x',
+        shiftRange: 56,
+        shiftSpeed: 1.3,
+        shiftPhase: Math.PI,
+        minTier: 2,
+      },
+      {
+        x: cx - 198,
+        y: cy - 38,
+        baseX: cx - 198,
+        baseY: cy - 38,
+        w: 16,
+        h: 76,
+        shiftAxis: 'y',
+        shiftRange: 48,
+        shiftSpeed: 1.5,
+        shiftPhase: Math.PI / 2,
+        minTier: 2,
+      },
+      {
+        x: cx + 182,
+        y: cy - 38,
+        baseX: cx + 182,
+        baseY: cy - 38,
+        w: 16,
+        h: 76,
+        shiftAxis: 'y',
+        shiftRange: 48,
+        shiftSpeed: 1.5,
+        shiftPhase: (Math.PI * 3) / 2,
+        minTier: 2,
+      },
+    ];
+
+    // Two moving platforms introduced at Level 2 (Tier 2+)
+    this.movingPlatforms = [
+      {
+        x: cx - 36,
+        y: cy - 134,
+        baseX: cx - 36,
+        baseY: cy - 134,
+        w: 72,
+        h: 22,
+        vx: 0,
+        vy: 0,
+        range: 96,
+        speed: 1.4,
+        phase: 0,
+        minTier: 2,
+      },
+      {
+        x: cx - 36,
+        y: cy + 112,
+        baseX: cx - 36,
+        baseY: cy + 112,
+        w: 72,
+        h: 22,
+        vx: 0,
+        vy: 0,
+        range: 96,
+        speed: 1.4,
+        phase: Math.PI,
+        minTier: 2,
+      },
     ];
 
     // Symmetric pillar obstacles (minimal 2 pillars in Level 1 tutorial, all 4 at Tier 2+)
@@ -196,7 +277,12 @@ export class Arena {
     return this.solidObjects.filter((s) => s.minTier <= this.difficultyTier);
   }
 
-  /** Resets arena radius, shrink rate, and solid kinetic objects for Level 1 tutorial. */
+  /** @returns {Array} */
+  _getActivePlatforms() {
+    return this.movingPlatforms.filter((p) => p.minTier <= this.difficultyTier);
+  }
+
+  /** Resets arena radius, shrink rate, shifting geometry, and solid kinetic objects. */
   reset() {
     this.difficultyTier = 1;
     this.initialRadius = CONFIG.ARENA.INITIAL_RADIUS;
@@ -205,6 +291,18 @@ export class Arena {
     this.shrinkRate = CONFIG.ARENA.TUTORIAL_SHRINK_RATE;
     this.pulsePhase = 0;
     this.contractionPhase = 0;
+    this.stageTime = 0;
+
+    for (const wall of this.walls) {
+      wall.x = wall.baseX;
+      wall.y = wall.baseY;
+    }
+    for (const plat of this.movingPlatforms) {
+      plat.x = plat.baseX;
+      plat.y = plat.baseY;
+      plat.vx = 0;
+      plat.vy = 0;
+    }
 
     const cx = this.centerX;
     const cy = this.centerY;
@@ -245,10 +343,30 @@ export class Arena {
    */
   update(dt) {
     if (this.difficultyTier >= 2) {
+      this.stageTime += dt;
       this.shrinkRate = Math.min(
         CONFIG.ARENA.MAX_SHRINK_RATE,
         this.shrinkRate + CONFIG.ARENA.SHRINK_ACCEL * dt
       );
+
+      // Shifting stage geometry: oscillate cover walls smoothly
+      for (const wall of this._getActiveWalls()) {
+        const offset =
+          Math.sin(this.stageTime * wall.shiftSpeed + wall.shiftPhase) * wall.shiftRange;
+        if (wall.shiftAxis === 'x') {
+          wall.x = wall.baseX + offset;
+        } else {
+          wall.y = wall.baseY + offset;
+        }
+      }
+
+      // Moving platforms: update position and track velocity for player carry
+      for (const plat of this._getActivePlatforms()) {
+        const prevX = plat.x;
+        plat.x = plat.baseX + Math.sin(this.stageTime * plat.speed + plat.phase) * plat.range;
+        plat.vx = dt > 0 ? (plat.x - prevX) / dt : 0;
+        plat.vy = 0;
+      }
     }
     this.radius = Math.max(this.minRadius, this.radius - this.shrinkRate * dt);
     this.pulsePhase += dt * 4;
@@ -377,6 +495,28 @@ export class Arena {
       }
     }
 
+    return false;
+  }
+
+  /**
+   * Carries an entity standing on an active moving platform.
+   * @param {{ x: number, y: number }} entity
+   * @param {number} dt
+   * @returns {boolean}
+   */
+  applyPlatformCarry(entity, dt) {
+    for (const plat of this._getActivePlatforms()) {
+      if (
+        entity.x >= plat.x &&
+        entity.x <= plat.x + plat.w &&
+        entity.y >= plat.y &&
+        entity.y <= plat.y + plat.h
+      ) {
+        entity.x += plat.vx * dt;
+        entity.y += plat.vy * dt;
+        return true;
+      }
+    }
     return false;
   }
 
@@ -539,6 +679,43 @@ export class Arena {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('SAFE ZONE', this.centerX, this.centerY + this.minRadius - 12);
+
+    // Moving platforms & patrol tracks (Level 2+)
+    for (const plat of this._getActivePlatforms()) {
+      const trackY = plat.baseY + plat.h / 2;
+      const trackLeft = plat.baseX - plat.range + plat.w / 2;
+      const trackRight = plat.baseX + plat.range + plat.w / 2;
+
+      ctx.save();
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(trackLeft, trackY);
+      ctx.lineTo(trackRight, trackY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.22)';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle directional chevron on platform
+      const midX = plat.x + plat.w / 2;
+      const midY = plat.y + plat.h / 2;
+      const dir = plat.vx >= 0 ? 1 : -1;
+      ctx.strokeStyle = 'rgba(165, 243, 252, 0.7)';
+      ctx.beginPath();
+      ctx.moveTo(midX - 4 * dir, midY - 4);
+      ctx.lineTo(midX + 4 * dir, midY);
+      ctx.lineTo(midX - 4 * dir, midY + 4);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   /**

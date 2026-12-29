@@ -26,6 +26,8 @@ export class Game {
     this.score = 0;
     this.elapsedTime = 0;
     this.difficultyTier = 1;
+    this.level2Countdown = 0;
+    this.level2Cleared = false;
     this.bestScore = this._loadBestScore();
     this.shakeTimer = 0;
     this.damageVignette = 0;
@@ -143,6 +145,8 @@ export class Game {
     this.score = 0;
     this.elapsedTime = 0;
     this.difficultyTier = 1;
+    this.level2Countdown = 0;
+    this.level2Cleared = false;
     this.shakeTimer = 0;
     this.damageVignette = 0;
     this.popups = [];
@@ -217,12 +221,33 @@ export class Game {
     if (nextTier > this.difficultyTier) {
       this.difficultyTier = nextTier;
       this.arena.setDifficulty(this.difficultyTier);
+      if (this.difficultyTier === 2 && !this.level2Cleared) {
+        this.level2Countdown = 25.0;
+      }
       this._spawnPopup(
         CONFIG.CANVAS_WIDTH / 2,
         64,
-        `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
+        this.difficultyTier === 2
+          ? 'LEVEL 2 — SHIFTING STAGE & MOVING PLATFORMS'
+          : `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
         CONFIG.COLORS.ARENA_RING_WARN
       );
+    }
+
+    if (this.level2Countdown > 0 && !this.level2Cleared) {
+      this.level2Countdown = Math.max(0, this.level2Countdown - dt);
+      if (this.level2Countdown <= 0) {
+        this.level2Cleared = true;
+        this.score += 500;
+        this.player.heal(25);
+        this.arena.expand(28);
+        this._spawnPopup(
+          CONFIG.CANVAS_WIDTH / 2,
+          84,
+          'LEVEL 2 SURVIVED! +500 BONUS',
+          CONFIG.COLORS.ORB
+        );
+      }
     }
 
     if (this.shakeTimer > 0) {
@@ -240,6 +265,7 @@ export class Game {
 
     this.arena.update(dt);
     this.player.update(dt, this.input);
+    this.arena.applyPlatformCarry(this.player, dt);
 
     const boundaryState = this.arena.applyBoundaryCollision(this.player, dt);
     this.arena.resolveCollision(this.player);
@@ -339,6 +365,12 @@ export class Game {
 
     if (this.state === CONFIG.GAME_STATES.PLAYING && this.difficultyTier === 1) {
       this._renderTutorialGuide(ctx, width, height);
+    } else if (
+      this.state === CONFIG.GAME_STATES.PLAYING &&
+      this.level2Countdown > 0 &&
+      !this.level2Cleared
+    ) {
+      this._renderLevel2Countdown(ctx, width, height);
     }
 
     if (this.damageVignette > 0.01) {
@@ -389,6 +421,39 @@ export class Game {
       'Move: WASD / Arrows  •  Dash: Space  •  Stay inside the ring & collect green cores to heal',
       width / 2,
       by + 36
+    );
+    ctx.restore();
+  }
+
+  /**
+   * Renders the Level 2 survival countdown constraint banner.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width
+   * @param {number} height
+   */
+  _renderLevel2Countdown(ctx, width, height) {
+    const boxW = 360;
+    const boxH = 34;
+    const bx = (width - boxW) / 2;
+    const by = height - boxH - 12;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 11, 20, 0.82)';
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      `LEVEL 2 — SHIFTING STAGE  •  SURVIVE: ${this.level2Countdown.toFixed(1)}s`,
+      width / 2,
+      by + boxH / 2
     );
     ctx.restore();
   }
