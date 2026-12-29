@@ -445,18 +445,27 @@ export class Arena {
     ctx.arc(this.centerX, this.centerY, this.minRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.setLineDash([6, 6]);
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.35)';
+    ctx.save();
+    ctx.setLineDash([8, 6]);
+    ctx.lineDashOffset = -this.pulsePhase * 5;
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(this.centerX, this.centerY, this.minRadius, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.restore();
 
-    // Center spawn emblem
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+    // Center spawn emblem & visible SAFE ZONE marking
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.5)';
     ctx.beginPath();
     ctx.arc(this.centerX, this.centerY, 10, 0, Math.PI * 2);
     ctx.stroke();
+
+    ctx.fillStyle = 'rgba(103, 232, 249, 0.55)';
+    ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SAFE ZONE', this.centerX, this.centerY + this.minRadius - 12);
   }
 
   /**
@@ -542,23 +551,50 @@ export class Arena {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Danger zone outside the active safe circle
-    ctx.fillStyle = CONFIG.COLORS.DANGER_FILL;
+    // Danger zone outside the active safe circle + subtle hazard stripes
+    ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, width, height);
     ctx.arc(this.centerX, this.centerY, this.radius, 0, Math.PI * 2, true);
-    ctx.fill('evenodd');
+    ctx.clip('evenodd');
 
-    const nearBoundary =
-      player !== null && this.getDistanceToBoundary(player.x, player.y, player.radius) <= 32;
+    ctx.fillStyle = CONFIG.COLORS.DANGER_FILL;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = 'rgba(251, 113, 133, 0.08)';
+    ctx.lineWidth = 2;
+    const stripeGap = 28;
+    const stripeShift = (this.pulsePhase * 6) % stripeGap;
+    ctx.beginPath();
+    for (let x = -height + stripeShift; x < width + height; x += stripeGap) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + height, height);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    const clearance =
+      player !== null ? this.getDistanceToBoundary(player.x, player.y, player.radius) : Infinity;
+    const nearBoundary = clearance <= 40;
     const isCritical = this.getPercentRemaining() <= 25 || nearBoundary;
     const ringColor = isCritical ? CONFIG.COLORS.ARENA_RING_WARN : CONFIG.COLORS.ARENA_RING;
     const pulseWidth = 3 + Math.sin(this.pulsePhase) * 0.8;
 
+    // Animated rotating outer energy ring around the shrinking edge
+    ctx.save();
+    ctx.setLineDash([14, 10]);
+    ctx.lineDashOffset = this.pulsePhase * 8;
+    ctx.strokeStyle = isCritical ? 'rgba(251, 113, 133, 0.5)' : 'rgba(34, 211, 238, 0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(this.centerX, this.centerY, this.radius + 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
     // Animated inward contraction wave when arena is actively shrinking
     if (this.radius > this.minRadius + 8) {
-      const waveRadius = Math.max(this.minRadius, this.radius - this.contractionPhase * 18);
-      const waveAlpha = (1 - this.contractionPhase) * 0.35;
+      const waveRadius = Math.max(this.minRadius, this.radius - this.contractionPhase * 22);
+      const waveAlpha = (1 - this.contractionPhase) * 0.38;
       ctx.strokeStyle = isCritical
         ? `rgba(251, 113, 133, ${waveAlpha.toFixed(3)})`
         : `rgba(34, 211, 238, ${waveAlpha.toFixed(3)})`;
@@ -577,6 +613,30 @@ export class Arena {
     ctx.arc(this.centerX, this.centerY, this.radius, 0, Math.PI * 2);
     ctx.stroke();
 
+    // Proximity warning arc & tether toward nearest boundary edge
+    if (nearBoundary && player !== null) {
+      const angleToPlayer = Math.atan2(player.y - this.centerY, player.x - this.centerX);
+      const edgeX = this.centerX + Math.cos(angleToPlayer) * this.radius;
+      const edgeY = this.centerY + Math.sin(angleToPlayer) * this.radius;
+
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = 5;
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.arc(this.centerX, this.centerY, this.radius, angleToPlayer - 0.32, angleToPlayer + 0.32);
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.75)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.lineTo(edgeX, edgeY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     // Perimeter tick marks + inward contraction chevrons
     ctx.shadowBlur = 0;
     ctx.strokeStyle = ringColor;
@@ -594,7 +654,7 @@ export class Arena {
 
     if (this.radius > this.minRadius) {
       const chevrons = 8;
-      const tipDist = this.radius - 13;
+      const tipDist = this.radius - 13 - this.contractionPhase * 4;
       ctx.beginPath();
       for (let i = 0; i < chevrons; i += 1) {
         const angle = (i / chevrons) * Math.PI * 2;
@@ -613,6 +673,17 @@ export class Arena {
         );
       }
       ctx.stroke();
+    }
+
+    // On-canvas warning indicator during critical phase or edge proximity
+    if (isCritical) {
+      const warnAlpha = 0.65 + Math.sin(this.pulsePhase * 2) * 0.3;
+      ctx.fillStyle = `rgba(251, 113, 133, ${warnAlpha.toFixed(2)})`;
+      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const label = nearBoundary ? '! DANGER: EDGE PROXIMITY !' : '! BOUNDARY CRITICAL !';
+      ctx.fillText(label, this.centerX, 14);
     }
   }
 }
