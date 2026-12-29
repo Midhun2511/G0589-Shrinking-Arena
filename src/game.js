@@ -202,6 +202,7 @@ export class Game {
 
     this.arena.update(dt);
     this.player.update(dt, this.input);
+    this.arena.resolveCollision(this.player);
 
     const { orbsCollected, hitHazard } = this.entities.update(dt, this.arena, this.player);
     if (orbsCollected > 0) {

@@ -68,6 +68,7 @@ export class EntityManager {
       const hazard = this.hazards[i];
       hazard.x += hazard.vx * dt;
       hazard.y += hazard.vy * dt;
+      arena.bounceHazard(hazard);
 
       const outOfBounds =
         hazard.x < -60 ||
@@ -123,14 +124,21 @@ export class EntityManager {
    */
   _spawnOrb(arena) {
     const safeRadius = Math.max(12, arena.radius - CONFIG.ENTITIES.ORB_RADIUS * 2.5);
-    const angle = Math.random() * Math.PI * 2;
-    const dist = Math.sqrt(Math.random()) * safeRadius;
-    this.orbs.push({
-      x: arena.centerX + Math.cos(angle) * dist,
-      y: arena.centerY + Math.sin(angle) * dist,
-      radius: CONFIG.ENTITIES.ORB_RADIUS,
-      pulse: Math.random() * Math.PI * 2,
-    });
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.sqrt(Math.random()) * safeRadius;
+      const x = arena.centerX + Math.cos(angle) * dist;
+      const y = arena.centerY + Math.sin(angle) * dist;
+      if (!arena.isBlocked(x, y, CONFIG.ENTITIES.ORB_RADIUS + 4)) {
+        this.orbs.push({
+          x,
+          y,
+          radius: CONFIG.ENTITIES.ORB_RADIUS,
+          pulse: Math.random() * Math.PI * 2,
+        });
+        return;
+      }
+    }
   }
 
   /**
