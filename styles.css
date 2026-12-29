@@ -144,6 +144,10 @@ body {
   color: var(--danger);
 }
 
+.eyebrow--success {
+  color: #34d399;
+}
+
 h1,
 h2 {
   font-size: 1.75rem;

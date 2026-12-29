@@ -17,6 +17,8 @@ export const CONFIG = {
     MENU: 'MENU',
     PLAYING: 'PLAYING',
     PAUSED: 'PAUSED',
+    LEVEL_COMPLETE: 'LEVEL_COMPLETE',
+    VICTORY: 'VICTORY',
     GAME_OVER: 'GAME_OVER',
   },
 

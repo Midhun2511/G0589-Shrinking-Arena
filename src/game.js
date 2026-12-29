@@ -30,6 +30,8 @@ export class Game {
     this.lastDistanceScored = 0;
     this.level2Countdown = 0;
     this.level2Cleared = false;
+    this.pendingNextTier = 2;
+    this.endlessMode = false;
     this.bestScore = this._loadBestScore();
     this.shakeTimer = 0;
     this.damageVignette = 0;
@@ -151,6 +153,8 @@ export class Game {
     this.lastDistanceScored = 0;
     this.level2Countdown = 0;
     this.level2Cleared = false;
+    this.pendingNextTier = 2;
+    this.endlessMode = false;
     this.shakeTimer = 0;
     this.damageVignette = 0;
     this.popups = [];
@@ -182,10 +186,20 @@ export class Game {
     }
 
     if (
-      (this.state === CONFIG.GAME_STATES.MENU || this.state === CONFIG.GAME_STATES.GAME_OVER) &&
+      (this.state === CONFIG.GAME_STATES.MENU ||
+        this.state === CONFIG.GAME_STATES.GAME_OVER ||
+        this.state === CONFIG.GAME_STATES.VICTORY) &&
       this.input.consumeAnyPress(['Enter'])
     ) {
       this.startNewGame();
+      return;
+    }
+
+    if (
+      this.state === CONFIG.GAME_STATES.LEVEL_COMPLETE &&
+      this.input.consumeAnyPress(['Enter', 'Space'])
+    ) {
+      this.proceedToNextLevel();
     }
   }
 
@@ -223,32 +237,30 @@ export class Game {
       1 + Math.floor(this.elapsedTime / CONFIG.DIFFICULTY.TIER_DURATION)
     );
     if (nextTier > this.difficultyTier) {
+      if (!this.endlessMode && this.difficultyTier === 5) {
+        this._triggerVictory();
+        return;
+      }
+      if (!this.endlessMode && nextTier <= 5) {
+        this._triggerLevelComplete(this.difficultyTier, nextTier);
+        return;
+      }
+
       const completedTier = this.difficultyTier;
       const levelBonus = completedTier * CONFIG.SCORING.LEVEL_COMPLETE_BASE;
       this.score += levelBonus;
       this.difficultyTier = nextTier;
       this.arena.setDifficulty(this.difficultyTier);
-      if (this.difficultyTier === 2 && !this.level2Cleared) {
-        this.level2Countdown = 25.0;
-      }
       this._spawnPopup(
         CONFIG.CANVAS_WIDTH / 2,
         44,
-        `LEVEL ${completedTier} COMPLETE! +${levelBonus}`,
+        `TIER ${completedTier} COMPLETE! +${levelBonus}`,
         CONFIG.COLORS.ORB
       );
       this._spawnPopup(
         CONFIG.CANVAS_WIDTH / 2,
         64,
-        this.difficultyTier === 2
-          ? 'LEVEL 2 — SHIFTING STAGE & MOVING PLATFORMS'
-          : this.difficultyTier === 3
-            ? 'LEVEL 3 — ROTATING OBSTACLES & DANGER ZONES'
-            : this.difficultyTier === 4
-              ? 'LEVEL 4 — MULTI-STAGE SHRINK & DISAPPEARING PLATFORMS'
-              : this.difficultyTier === 5
-                ? 'LEVEL 5 — ULTIMATE SURVIVAL CHALLENGE'
-                : `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
+        `TIER ${this.difficultyTier} — ARENA ACCELERATING`,
         CONFIG.COLORS.ARENA_RING_WARN
       );
     }
@@ -525,23 +537,124 @@ export class Game {
     ctx.restore();
   }
 
+  /** Advances from the level-completion screen into the next level. */
+  proceedToNextLevel() {
+    if (this.state !== CONFIG.GAME_STATES.LEVEL_COMPLETE) return;
+    this.difficultyTier = this.pendingNextTier;
+    this.arena.setDifficulty(this.difficultyTier);
+    this.arena.expand(24);
+    this.player.heal(20);
+    if (this.difficultyTier === 2 && !this.level2Cleared) {
+      this.level2Countdown = 25.0;
+    }
+
+    const levelMessages = {
+      2: 'LEVEL 2 — SHIFTING STAGE & MOVING PLATFORMS',
+      3: 'LEVEL 3 — ROTATING OBSTACLES & DANGER ZONES',
+      4: 'LEVEL 4 — MULTI-STAGE SHRINK & DISAPPEARING PLATFORMS',
+      5: 'LEVEL 5 — ULTIMATE SURVIVAL CHALLENGE',
+    };
+    this._spawnPopup(
+      CONFIG.CANVAS_WIDTH / 2,
+      64,
+      levelMessages[this.difficultyTier] || `LEVEL ${this.difficultyTier}`,
+      CONFIG.COLORS.ARENA_RING_WARN
+    );
+
+    this.state = CONFIG.GAME_STATES.PLAYING;
+    this._updateHUD();
+    this._syncOverlays();
+  }
+
+  /** Continues from the Victory screen into Endless Escalation (Tier 6+). */
+  enterEndlessMode() {
+    if (this.state !== CONFIG.GAME_STATES.VICTORY) return;
+    this.endlessMode = true;
+    this.difficultyTier = 6;
+    this.arena.setDifficulty(6);
+    this.arena.expand(45);
+    this.player.heal(35);
+    this.state = CONFIG.GAME_STATES.PLAYING;
+    this._spawnPopup(
+      CONFIG.CANVAS_WIDTH / 2,
+      64,
+      'ENDLESS MODE — TIER 6 ACTIVE!',
+      CONFIG.COLORS.ARENA_RING_WARN
+    );
+    this._updateHUD();
+    this._syncOverlays();
+  }
+
+  /**
+   * Formats run summary text for win and lose screens.
+   * @param {number} finalScore
+   * @returns {string}
+   */
+  _formatFinalStats(finalScore) {
+    return (
+      `Score: ${finalScore} \u2022 Best: ${this.bestScore} \u2022 Time: ${this.elapsedTime.toFixed(1)}s \u2022 ` +
+      `Dist: ${Math.round(this.player.distanceTraveled)}px \u2022 Dodges: ${this.dodgesCount}`
+    );
+  }
+
+  /**
+   * Updates persisted best score and returns the rounded final score.
+   * @returns {number}
+   */
+  _finalizeScore() {
+    const finalScore = Math.floor(this.score);
+    if (finalScore > this.bestScore) {
+      this.bestScore = finalScore;
+      this._saveBestScore(this.bestScore);
+    }
+    return finalScore;
+  }
+
+  /**
+   * Pauses at LEVEL_COMPLETE after clearing a stage and displays progression stats.
+   * @param {number} completedTier
+   * @param {number} nextTier
+   */
+  _triggerLevelComplete(completedTier, nextTier) {
+    const levelBonus = completedTier * CONFIG.SCORING.LEVEL_COMPLETE_BASE;
+    this.score += levelBonus;
+    this.pendingNextTier = nextTier;
+    this.state = CONFIG.GAME_STATES.LEVEL_COMPLETE;
+
+    if (this.ui.levelCompleteTitle) {
+      this.ui.levelCompleteTitle.textContent = `LEVEL ${completedTier} COMPLETE`;
+    }
+    if (this.ui.levelCompleteStats) {
+      this.ui.levelCompleteStats.textContent =
+        `Score: ${Math.floor(this.score)} \u2022 Bonus: +${levelBonus} \u2022 HP: ${this.player.getHealthPercent()}%`;
+    }
+    this._updateHUD();
+    this._syncOverlays();
+  }
+
+  /** Transitions to VICTORY after surviving Level 5. */
+  _triggerVictory() {
+    this.score += 1500;
+    this.state = CONFIG.GAME_STATES.VICTORY;
+    const finalScore = this._finalizeScore();
+    if (this.ui.victoryStats) {
+      this.ui.victoryStats.textContent = `${this._formatFinalStats(finalScore)} (+1500 Victory Bonus)`;
+    }
+    this._updateHUD();
+    this._syncOverlays();
+  }
+
   /**
    * Transitions to GAME_OVER and persists high score.
    * @param {string} [reason]
    */
   _triggerGameOver(reason = 'ARENA BREACH') {
     this.state = CONFIG.GAME_STATES.GAME_OVER;
-    const finalScore = Math.floor(this.score);
-    if (finalScore > this.bestScore) {
-      this.bestScore = finalScore;
-      this._saveBestScore(this.bestScore);
-    }
+    const finalScore = this._finalizeScore();
     if (this.ui.gameOverReason) {
       this.ui.gameOverReason.textContent = reason;
     }
-    this.ui.finalStats.textContent =
-      `Score: ${finalScore} \u2022 Time: ${this.elapsedTime.toFixed(1)}s \u2022 ` +
-      `Dist: ${Math.round(this.player.distanceTraveled)}px \u2022 Dodges: ${this.dodgesCount}`;
+    this.ui.finalStats.textContent = this._formatFinalStats(finalScore);
     this._updateHUD();
     this._syncOverlays();
   }
@@ -551,14 +664,23 @@ export class Game {
     this.ui.startBtn.addEventListener('click', () => this.startNewGame());
     this.ui.resumeBtn.addEventListener('click', () => this.togglePause());
     this.ui.restartPauseBtn.addEventListener('click', () => this.startNewGame());
+    this.ui.nextLevelBtn.addEventListener('click', () => this.proceedToNextLevel());
+    this.ui.restartLevelBtn.addEventListener('click', () => this.startNewGame());
+    this.ui.victoryRestartBtn.addEventListener('click', () => this.startNewGame());
+    this.ui.endlessBtn.addEventListener('click', () => this.enterEndlessMode());
     this.ui.restartBtn.addEventListener('click', () => this.startNewGame());
   }
 
   /** Updates overlay visibility based on current game state. */
   _syncOverlays() {
-    const { MENU, PAUSED, GAME_OVER } = CONFIG.GAME_STATES;
+    const { MENU, PAUSED, LEVEL_COMPLETE, VICTORY, GAME_OVER } = CONFIG.GAME_STATES;
     this.ui.menuOverlay.classList.toggle('overlay--visible', this.state === MENU);
     this.ui.pauseOverlay.classList.toggle('overlay--visible', this.state === PAUSED);
+    this.ui.levelCompleteOverlay.classList.toggle(
+      'overlay--visible',
+      this.state === LEVEL_COMPLETE
+    );
+    this.ui.victoryOverlay.classList.toggle('overlay--visible', this.state === VICTORY);
     this.ui.gameOverOverlay.classList.toggle('overlay--visible', this.state === GAME_OVER);
   }
 
