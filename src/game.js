@@ -337,6 +337,10 @@ export class Game {
     ctx.globalAlpha = 1;
     ctx.restore();
 
+    if (this.state === CONFIG.GAME_STATES.PLAYING && this.difficultyTier === 1) {
+      this._renderTutorialGuide(ctx, width, height);
+    }
+
     if (this.damageVignette > 0.01) {
       const grad = ctx.createRadialGradient(
         width / 2,
@@ -351,6 +355,42 @@ export class Game {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
     }
+  }
+
+  /**
+   * Renders beginner-friendly movement and survival instructions during Level 1.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} width
+   * @param {number} height
+   */
+  _renderTutorialGuide(ctx, width, height) {
+    const boxW = 540;
+    const boxH = 54;
+    const bx = (width - boxW) / 2;
+    const by = height - boxH - 12;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 11, 20, 0.82)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = CONFIG.COLORS.ARENA_RING;
+    ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('LEVEL 1 — TUTORIAL ARENA', width / 2, by + 16);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '500 11px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      'Move: WASD / Arrows  •  Dash: Space  •  Stay inside the ring & collect green cores to heal',
+      width / 2,
+      by + 36
+    );
+    ctx.restore();
   }
 
   /**

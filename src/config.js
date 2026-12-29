@@ -25,6 +25,7 @@ export const CONFIG = {
     MIN_RADIUS: 58,
     MIN_RADIUS_FLOOR: 32,
     MIN_RADIUS_STEP: 5,
+    TUTORIAL_SHRINK_RATE: 3.5, // gentle Level 1 shrink speed
     BASE_SHRINK_RATE: 7.5, // pixels per second
     MAX_SHRINK_RATE: 28,
     SHRINK_ACCEL: 0.25, // pixels/s^2 over time

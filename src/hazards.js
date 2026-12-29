@@ -46,11 +46,14 @@ export class EntityManager {
       this.orbSpawnTimer = CONFIG.ENTITIES.ORB_SPAWN_INTERVAL;
     }
 
-    const spawnInterval = Math.max(
-      0.85,
-      CONFIG.ENTITIES.HAZARD_SPAWN_INTERVAL - (difficultyTier - 1) * 0.28
-    );
-    const maxHazards = Math.min(16, CONFIG.ENTITIES.MAX_HAZARDS + (difficultyTier - 1) * 2);
+    const spawnInterval =
+      difficultyTier === 1
+        ? 3.4
+        : Math.max(0.85, CONFIG.ENTITIES.HAZARD_SPAWN_INTERVAL - (difficultyTier - 1) * 0.28);
+    const maxHazards =
+      difficultyTier === 1
+        ? 3
+        : Math.min(16, CONFIG.ENTITIES.MAX_HAZARDS + (difficultyTier - 1) * 2);
 
     this.hazardSpawnTimer -= dt;
     if (this.hazardSpawnTimer <= 0 && this.hazards.length < maxHazards) {

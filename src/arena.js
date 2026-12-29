@@ -161,32 +161,48 @@ export class Arena {
     const cx = this.centerX;
     const cy = this.centerY;
 
-    // Four perimeter cover walls framing the central playable hub
+    // Four perimeter cover walls framing the central playable hub (introduced at Tier 2)
     this.walls = [
-      { x: cx - 38, y: cy - 178, w: 76, h: 16 },
-      { x: cx - 38, y: cy + 162, w: 76, h: 16 },
-      { x: cx - 198, y: cy - 38, w: 16, h: 76 },
-      { x: cx + 182, y: cy - 38, w: 16, h: 76 },
+      { x: cx - 38, y: cy - 178, w: 76, h: 16, minTier: 2 },
+      { x: cx - 38, y: cy + 162, w: 76, h: 16, minTier: 2 },
+      { x: cx - 198, y: cy - 38, w: 16, h: 76, minTier: 2 },
+      { x: cx + 182, y: cy - 38, w: 16, h: 76, minTier: 2 },
     ];
 
-    // Four symmetric pillar obstacles outside the final central stand
+    // Symmetric pillar obstacles (minimal 2 pillars in Level 1 tutorial, all 4 at Tier 2+)
     const offsetX = 128;
     const offsetY = 98;
     const pillarRadius = 18;
     this.obstacles = [
-      { x: cx - offsetX, y: cy - offsetY, radius: pillarRadius },
-      { x: cx + offsetX, y: cy - offsetY, radius: pillarRadius },
-      { x: cx - offsetX, y: cy + offsetY, radius: pillarRadius },
-      { x: cx + offsetX, y: cy + offsetY, radius: pillarRadius },
+      { x: cx - offsetX, y: cy - offsetY, radius: pillarRadius, minTier: 1 },
+      { x: cx + offsetX, y: cy + offsetY, radius: pillarRadius, minTier: 1 },
+      { x: cx + offsetX, y: cy - offsetY, radius: pillarRadius, minTier: 2 },
+      { x: cx - offsetX, y: cy + offsetY, radius: pillarRadius, minTier: 2 },
     ];
   }
 
-  /** Resets arena radius, shrink rate, and solid kinetic objects. */
+  /** @returns {Array} */
+  _getActiveWalls() {
+    return this.walls.filter((w) => w.minTier <= this.difficultyTier);
+  }
+
+  /** @returns {Array} */
+  _getActiveObstacles() {
+    return this.obstacles.filter((o) => o.minTier <= this.difficultyTier);
+  }
+
+  /** @returns {Array} */
+  _getActiveSolidObjects() {
+    return this.solidObjects.filter((s) => s.minTier <= this.difficultyTier);
+  }
+
+  /** Resets arena radius, shrink rate, and solid kinetic objects for Level 1 tutorial. */
   reset() {
+    this.difficultyTier = 1;
     this.initialRadius = CONFIG.ARENA.INITIAL_RADIUS;
     this.minRadius = CONFIG.ARENA.MIN_RADIUS;
     this.radius = this.initialRadius;
-    this.shrinkRate = CONFIG.ARENA.BASE_SHRINK_RATE;
+    this.shrinkRate = CONFIG.ARENA.TUTORIAL_SHRINK_RATE;
     this.pulsePhase = 0;
     this.contractionPhase = 0;
 
@@ -195,10 +211,10 @@ export class Arena {
     const offset = 96;
     const solidRadius = 14;
     this.solidObjects = [
-      { x: cx - offset, y: cy, vx: 0, vy: 0, radius: solidRadius },
-      { x: cx + offset, y: cy, vx: 0, vy: 0, radius: solidRadius },
-      { x: cx, y: cy - offset, vx: 0, vy: 0, radius: solidRadius },
-      { x: cx, y: cy + offset, vx: 0, vy: 0, radius: solidRadius },
+      { x: cx - offset, y: cy, vx: 0, vy: 0, radius: solidRadius, minTier: 1 },
+      { x: cx + offset, y: cy, vx: 0, vy: 0, radius: solidRadius, minTier: 1 },
+      { x: cx, y: cy - offset, vx: 0, vy: 0, radius: solidRadius, minTier: 2 },
+      { x: cx, y: cy + offset, vx: 0, vy: 0, radius: solidRadius, minTier: 2 },
     ];
   }
 
@@ -208,12 +224,15 @@ export class Arena {
    */
   setDifficulty(tier) {
     const level = Math.max(1, tier);
+    this.difficultyTier = level;
     this.minRadius = Math.max(
       CONFIG.ARENA.MIN_RADIUS_FLOOR,
       CONFIG.ARENA.MIN_RADIUS - (level - 1) * CONFIG.ARENA.MIN_RADIUS_STEP
     );
     const tierFloorRate =
-      CONFIG.ARENA.BASE_SHRINK_RATE + (level - 1) * CONFIG.ARENA.TIER_SHRINK_BOOST;
+      level === 1
+        ? CONFIG.ARENA.TUTORIAL_SHRINK_RATE
+        : CONFIG.ARENA.BASE_SHRINK_RATE + (level - 2) * CONFIG.ARENA.TIER_SHRINK_BOOST;
     this.shrinkRate = Math.min(
       CONFIG.ARENA.MAX_SHRINK_RATE,
       Math.max(this.shrinkRate, tierFloorRate)
@@ -225,10 +244,12 @@ export class Arena {
    * @param {number} dt Delta time in seconds.
    */
   update(dt) {
-    this.shrinkRate = Math.min(
-      CONFIG.ARENA.MAX_SHRINK_RATE,
-      this.shrinkRate + CONFIG.ARENA.SHRINK_ACCEL * dt
-    );
+    if (this.difficultyTier >= 2) {
+      this.shrinkRate = Math.min(
+        CONFIG.ARENA.MAX_SHRINK_RATE,
+        this.shrinkRate + CONFIG.ARENA.SHRINK_ACCEL * dt
+      );
+    }
     this.radius = Math.max(this.minRadius, this.radius - this.shrinkRate * dt);
     this.pulsePhase += dt * 4;
     if (this.radius > this.minRadius) {
@@ -236,21 +257,25 @@ export class Arena {
     }
 
     const damping = Math.exp(-8 * dt);
-    for (let i = 0; i < this.solidObjects.length; i += 1) {
-      const obj = this.solidObjects[i];
+    const activeWalls = this._getActiveWalls();
+    const activeObstacles = this._getActiveObstacles();
+    const activeSolids = this._getActiveSolidObjects();
+
+    for (let i = 0; i < activeSolids.length; i += 1) {
+      const obj = activeSolids[i];
       obj.x += obj.vx * dt;
       obj.y += obj.vy * dt;
       obj.vx *= damping;
       obj.vy *= damping;
 
-      for (const wall of this.walls) {
+      for (const wall of activeWalls) {
         resolveCircleRect(obj, wall, 0.25);
       }
-      for (const obs of this.obstacles) {
+      for (const obs of activeObstacles) {
         resolveCircleStatic(obj, obs, 0.25);
       }
-      for (let j = i + 1; j < this.solidObjects.length; j += 1) {
-        resolveDynamicCircles(obj, this.solidObjects[j], 0.5);
+      for (let j = i + 1; j < activeSolids.length; j += 1) {
+        resolveDynamicCircles(obj, activeSolids[j], 0.5);
       }
       this._clampToCanvas(obj);
     }
@@ -333,7 +358,7 @@ export class Arena {
    * @returns {boolean}
    */
   isBlocked(x, y, entityRadius = 0) {
-    for (const wall of this.walls) {
+    for (const wall of this._getActiveWalls()) {
       const closestX = Math.max(wall.x, Math.min(x, wall.x + wall.w));
       const closestY = Math.max(wall.y, Math.min(y, wall.y + wall.h));
       const dx = x - closestX;
@@ -343,7 +368,7 @@ export class Arena {
       }
     }
 
-    for (const circle of [...this.obstacles, ...this.solidObjects]) {
+    for (const circle of [...this._getActiveObstacles(), ...this._getActiveSolidObjects()]) {
       const minDist = circle.radius + entityRadius;
       const dx = x - circle.x;
       const dy = y - circle.y;
@@ -360,19 +385,22 @@ export class Arena {
    * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} entity
    */
   resolveCollision(entity) {
-    for (const wall of this.walls) {
+    const activeWalls = this._getActiveWalls();
+    const activeObstacles = this._getActiveObstacles();
+
+    for (const wall of activeWalls) {
       resolveCircleRect(entity, wall, 0);
     }
-    for (const obs of this.obstacles) {
+    for (const obs of activeObstacles) {
       resolveCircleStatic(entity, obs, 0);
     }
-    for (const obj of this.solidObjects) {
+    for (const obj of this._getActiveSolidObjects()) {
       if (resolveDynamicCircles(entity, obj, 0.45)) {
         // Re-check static walls/pillars if a crate pushed the player
-        for (const wall of this.walls) {
+        for (const wall of activeWalls) {
           resolveCircleRect(entity, wall, 0);
         }
-        for (const obs of this.obstacles) {
+        for (const obs of activeObstacles) {
           resolveCircleStatic(entity, obs, 0);
         }
       }
@@ -385,13 +413,13 @@ export class Arena {
    * @param {{ x: number, y: number, vx: number, vy: number, radius: number }} hazard
    */
   bounceHazard(hazard) {
-    for (const wall of this.walls) {
+    for (const wall of this._getActiveWalls()) {
       resolveCircleRect(hazard, wall, 1);
     }
-    for (const obs of this.obstacles) {
+    for (const obs of this._getActiveObstacles()) {
       resolveCircleStatic(hazard, obs, 1);
     }
-    for (const obj of this.solidObjects) {
+    for (const obj of this._getActiveSolidObjects()) {
       resolveCircleStatic(hazard, obj, 1);
     }
   }
@@ -519,7 +547,7 @@ export class Arena {
    */
   _renderStructures(ctx) {
     // Cover walls
-    for (const wall of this.walls) {
+    for (const wall of this._getActiveWalls()) {
       const cx = wall.x + wall.w / 2;
       const cy = wall.y + wall.h / 2;
       const inside = this.isInside(cx, cy, 0);
@@ -535,7 +563,7 @@ export class Arena {
     }
 
     // Pillar obstacles
-    for (const obs of this.obstacles) {
+    for (const obs of this._getActiveObstacles()) {
       const inside = this.isInside(obs.x, obs.y, 0);
       ctx.globalAlpha = inside ? 1 : 0.38;
 
@@ -554,7 +582,7 @@ export class Arena {
     }
 
     // Solid kinetic objects (pushable crates)
-    for (const obj of this.solidObjects) {
+    for (const obj of this._getActiveSolidObjects()) {
       const inside = this.isInside(obj.x, obj.y, 0);
       ctx.globalAlpha = inside ? 1 : 0.38;
 
